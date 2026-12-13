@@ -50,12 +50,15 @@ An ordered fallback list puts the preferred target first, for example
   passes the quota check: the router reads its quota, reports it, and adds the usual
   warnings, then picks it because it is the last (only) target. No variable pins a role.
 - Targets use the `executor:model` syntax from `references/executors.md`; the executor is
-  `claude`, `pi`, or `codex`. An unprefixed target means `claude:<id>`. `config.py` rejects
-  an unknown executor or an empty model.
+  `claude`, `pi`, `codex`, or `devin`. An unprefixed target means `claude:<id>`. `config.py` rejects
+  an unknown executor or an empty model. Devin is allowed only in `routing.phase.*` and
+  `routing.review`. In `routing.gateVerify`, `routing.prFix`, and `routing.e2e`, the error
+  names the key and says `target "<t>" is not allowed here (devin runs only routing.phase.* and routing.review)`.
+  `routing.prep` and `routing.orchestrator` still require `claude:*`.
 - Roles: `phase` (per tier), `gateVerify`, `review`, `prFix`, `orchestrator`, `prep`, and
   `e2e`. `prep` routes the Step 1 plan-parse agent; its targets must be `claude:*` because
   the prep agent runs through the Agent tool. `e2e` routes the Step 8 E2E worker; any
-  executor is allowed, the fresh-evidence check in `references/review-autofix.md` guards
+  executor except devin is allowed, the fresh-evidence check in `references/review-autofix.md` guards
   foreign targets, and a codex target follows `implementPlan.e2e.codexDeviceMode`.
 - Valid role keys for `minBudgetPercentByRole` are the seven roles above.
 - Threshold for a role: a file-set `minBudgetPercentByRole[role]`, else a file-set
@@ -94,7 +97,7 @@ each; they may see the same snapshot and all pick the same target.
 
 ```bash
 <skill-dir>/scripts/route-target.sh --role phase|gateVerify|review|prFix|orchestrator|prep|e2e [--tier light|standard|deep] \
-  [--exclude-executor <claude|pi|codex>]... \
+  [--exclude-executor <claude|pi|codex|devin>]... \
   --project-dir <run-root> [--user-config <file>] [--quota-json <file>]
 ```
 
@@ -107,12 +110,19 @@ each; they may see the same snapshot and all pick the same target.
 - `--exclude-executor` removes every target of that executor before evaluation; repeat the
   flag for more than one. On the `review` call, pass `--exclude-executor codex` whenever any
   phase or fix spawn record in this run used a `codex:*` target, so routing cannot produce a
-  reviewer the codex reviewer refusal would reject.
+  reviewer the codex reviewer refusal would reject. Likewise pass `--exclude-executor devin`
+  when any phase or fix spawn record used `devin:*`.
 - Codex-only reviewer: when every target in the merged `routing.review` list is `codex:*`,
   the reviewer is certain to be codex and the review call cannot exclude it. Pass
   `--exclude-executor codex` on every `--role phase` call instead (phase, retry, and fix
   spawns), so routing cannot put a codex implementer under that reviewer. When a phase tier
   list is also all `codex:*`, the run is refused at startup (SKILL.md § "Reviewer diversity").
+  Apply the same rule to an all-devin reviewer list: exclude devin on phase/retry/fix calls
+  and refuse an all-devin phase tier at Step 0.
+- Outside `phase` and `review`, the router drops each `devin:*` target and adds
+  `devin is not allowed for role <role>; dropped <target>` to `warnings`. This also covers
+  the `prFix` fallback to `routing.phase.standard`. If none remain, use the existing
+  `target: null` path.
 - `--project-dir` is always passed, as `<run-root>`. Without it the script defaults to the git
   toplevel of the current directory, which is a child or integration worktree that lacks an
   uncommitted `<run-root>/.claude/workflow-kit.json`, so the project file would be skipped
@@ -137,7 +147,7 @@ each; they may see the same snapshot and all pick the same target.
 
 | Field | Meaning |
 |---|---|
-| `target` | Chosen `executor:model`. `null` only when no targets remain after `--exclude-executor`; the caller then uses the role's first target from `config.py defaults`. |
+| `target` | Chosen `executor:model`. `null` when no targets remain after exclusions or role filtering; the caller then uses the role's first target from `config.py defaults`. |
 | `source` | `project`, `user`, or `default`: the layer this call's list came from (for the `prFix` fallback, the layer of `routing.phase.standard`). `default` also after a `config.py` error. |
 | `quota` | `ok` or `unavailable` (quota-axi could not be read). |
 | `percent` | The chosen target's effective percent remaining, or `null`. |
@@ -162,11 +172,14 @@ each; they may see the same snapshot and all pick the same target.
 
 ## Budget rules
 
-Per target, after `--exclude-executor` matches are removed:
+Per target, after executor exclusions and role filtering:
 
 - **Provider mapping.** `claude:*` maps to quota-axi provider `claude`; `codex:*` to `codex`;
   `pi:<prov>/<model>` to `<prov>` (for example `opencode-go`). A pi provider that quota-axi
-  does not report is unknown state.
+  does not report is unknown state. `devin:*` maps to provider `devin`, which quota-axi
+  does not report. It is unknown state and chosen only as the last list entry, with
+  `usable: false` when quota is available. Its unknown-state reason is `devin state missing`;
+  the report reason may also describe earlier skipped targets.
 - **One quota read per call:**
   `timeout 20 quota-axi --json --no-credential-refresh --provider <comma list of mapped providers>`.
   `--no-credential-refresh` is mandatory: a worker spawn must not trigger a vendor login
@@ -243,7 +256,8 @@ Routing never stops a run.
 - The orchestrator model is untouched.
 - Reviewer diversity still applies after routing: the codex reviewer refusal (a resolved
   codex reviewer may not check a `codex:*` implementer) and the pi family-switch rule are
-  checked on the routed target, and the policy cannot route around them. Gate verify is the
+  checked on the routed target, along with the devin refusal (a devin reviewer may not
+  check a `devin:*` implementer), and the policy cannot route around them. Gate verify is the
   exception: the list order wins, so the same executor may implement and verify.
 - Codex device reservation rules (`references/executors.md` § "Executor entries") apply to
   whatever codex target routing picks.
@@ -305,3 +319,19 @@ implementers (SKILL.md § "Reviewer diversity"):
 A codex reviewer over pi workers, the cheap family-diverse pairing to evaluate: the pi phase
 block above with `"review": ["codex:gpt-5.6-sol"]` (not `gpt-6-astra`, for the Plus-window cost
 in § "Config file").
+
+Devin phase workers with the shipped `claude:opus` reviewer. A single-entry phase list
+selects Devin despite its unknown quota state. The 2026-12-13 probe accepted this model
+on Free; a devin reviewer cannot check devin implementers:
+
+```json
+{
+  "version": 2,
+  "routing": {
+    "phase": {
+      "light": ["devin:swe-1-6-slow"]
+    },
+    "review": ["claude:opus"]
+  }
+}
+```

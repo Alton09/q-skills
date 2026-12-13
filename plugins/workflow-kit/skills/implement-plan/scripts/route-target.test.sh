@@ -574,3 +574,59 @@ out=$("$script" --role review --user-config "$tmp/thr-user.json" --project-dir "
 expect .usable false
 rm "$tmp/proj/.claude/workflow-kit.json"
 pass
+
+# 39. Devin phase and review targets keep unknown provider state.
+n=39
+cat >"$tmp/devin-only.json" <<'JSON'
+{"version":2,"routing":{"phase":{"light":["devin:swe-1-6-fast"]},"review":["devin:opus"]}}
+JSON
+out=$("$script" --role phase --tier light --user-config "$tmp/devin-only.json" --project-dir "$tmp/empty" --quota-json "$tmp/quota.json")
+expect .target '"devin:swe-1-6-fast"'
+expect .usable false
+expect .reason '"devin state missing"'
+expect .warnings '[]'
+out=$("$script" --role review --user-config "$tmp/devin-only.json" --project-dir "$tmp/empty" --quota-json "$tmp/quota.json")
+expect .target '"devin:opus"'
+expect .usable false
+expect .reason '"devin state missing"'
+expect .warnings '[]'
+pass
+
+# 40. Fresh Claude quota wins over an earlier Devin target.
+n=40
+cat >"$tmp/devin-mixed.json" <<'JSON'
+{"version":2,"routing":{"phase":{"standard":["devin:swe","claude:sonnet"]}}}
+JSON
+out=$("$script" --role phase --tier standard --user-config "$tmp/devin-mixed.json" --project-dir "$tmp/empty" --quota-json "$tmp/quota.json")
+expect .target '"claude:sonnet"'
+expect .usable true
+expect .skipped '[{"target":"devin:swe","why":"devin state missing"}]'
+pass
+
+# 41. prFix drops every inherited Devin target, including an all-Devin list.
+n=41
+out=$("$script" --role prFix --user-config "$tmp/devin-mixed.json" --project-dir "$tmp/empty" --quota-json "$tmp/quota.json")
+expect .target '"claude:sonnet"'
+expect .skipped '[]'
+expect .warnings '["no routing.prFix list; using routing.phase.standard","devin is not allowed for role prFix; dropped devin:swe"]'
+printf '{"routing":{"phase":{"standard":["devin:swe","devin:opus"]}}}' >"$tmp/devin-fallback.json"
+out=$("$script" --role prFix --user-config "$tmp/devin-fallback.json" --project-dir "$tmp/empty" --quota-json "$tmp/quota.json")
+expect .target null
+expect .usable null
+expect .reason '"no targets after exclusions"'
+expect .warnings '["no routing.prFix list; using routing.phase.standard","devin is not allowed for role prFix; dropped devin:swe","devin is not allowed for role prFix; dropped devin:opus"]'
+pass
+
+# 42. Devin exclusion is accepted; unknown executor exclusions still exit 2.
+n=42
+out=$("$script" --role phase --tier standard --user-config "$tmp/devin-mixed.json" --project-dir "$tmp/empty" --quota-json "$tmp/quota.json" --exclude-executor devin)
+expect .target '"claude:sonnet"'
+expect .skipped '[]'
+out=$("$script" --role phase --tier light --user-config "$tmp/devin-only.json" --project-dir "$tmp/empty" --quota-json "$tmp/quota.json" --exclude-executor devin)
+expect .target null
+"$script" --role phase --tier light --user-config "$tmp/devin-only.json" --project-dir "$tmp/empty" --quota-json "$tmp/quota.json" --exclude-executor bogus >"$tmp/o42" 2>"$tmp/e42"
+verify_rc=$?
+[ "$verify_rc" -eq 2 ] || fail "exit $verify_rc, expected 2"
+[ ! -s "$tmp/o42" ] || fail "stdout should be empty on a usage error"
+grep -q 'invalid --exclude-executor: bogus' "$tmp/e42" || fail "missing bogus executor error"
+pass

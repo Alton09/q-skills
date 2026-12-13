@@ -205,7 +205,7 @@ def command(args: argparse.Namespace) -> dict[str, Any]:
     suffix = "" if args.kind == "implement" else f"-{args.kind}"
     name = f"{feature_name(item_path)}-{item_path.stem}{suffix}"
     # HERDR_ENV=0 keeps the worker's herdr hook from reporting into pm's pane. With --herdr,
-    # WORKFLOW_KIT_HERDR=1 still lets the worker open herdr spaces for its codex/pi executors.
+    # WORKFLOW_KIT_HERDR=1 still lets the worker open herdr spaces for its codex/pi/devin executors.
     env = {"PR_RETRO_NUDGE": "0", "HERDR_ENV": "0"}
     if args.herdr:
         env["WORKFLOW_KIT_HERDR"] = "1"

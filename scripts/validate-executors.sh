@@ -17,6 +17,7 @@ set -euo pipefail
 #
 #     executor  claude          Agent tool — today's default executor
 #               pi              pi CLI shell-out (opencode-go provider)
+#               devin           Devin phase workers with a Claude reviewer
 #               codex           Codex CLI shell-out (ChatGPT-plan login). The
 #                               orchestrator is still `claude -p`; only its
 #                               phase workers shell out to codex.
@@ -50,6 +51,7 @@ set -euo pipefail
 #   CLAUDE_MODEL     orchestrator model, claude executor (default: opus)
 #   MAX_BUDGET_USD   claude executor spend cap        (default: 15)
 #   PI_MODEL         pi executor model string         (default: opencode-go/glm-5.3)
+#   DEVIN_MODEL      devin phase worker model         (default: swe-1-6-slow)
 #   PI_MAX_TOKENS    pi token ceiling per run          (default: 250000)
 #                    new tokens (input + output), not dollars — flat-rate
 #                    opencode-go cost is retail-equivalent value, not metered
@@ -70,7 +72,7 @@ set -euo pipefail
 #   Nothing else in this script is executor-specific.
 # ---------------------------------------------------------------------------
 
-KNOWN_EXECUTORS="claude pi codex"
+KNOWN_EXECUTORS="claude pi codex devin"
 
 EXECUTOR="${1:-}"
 SCENARIO="${2:-baseline}"
@@ -504,7 +506,6 @@ configure_codex() {
     },
     "review": ["claude:opus"]
   }
-}
 EOF
   if [[ -z "${DRY_RUN:-}" ]]; then
     if ! codex login status 2>&1 | grep -q 'Logged in'; then
@@ -521,6 +522,28 @@ EOF
   local exclude; exclude="$(git -C "$PROJECT_DIR" rev-parse --git-path info/exclude)"
   [[ "$exclude" = /* ]] || exclude="$PROJECT_DIR/$exclude"
   grep -qxF '.agents/' "$exclude" 2>/dev/null || echo '.agents/' >> "$exclude"
+}
+
+configure_devin() {
+  configure_claude
+  local devin_model="${DEVIN_MODEL:-swe-1-6-slow}"
+  cat > "$PROJECT_DIR/.claude/workflow-kit.json" <<EOF
+{
+  "version": 2,
+  "routing": {
+    "phase": {
+      "light":    ["devin:${devin_model}"],
+      "standard": ["devin:${devin_model}"],
+      "deep":     ["devin:${devin_model}"]
+    },
+    "review": ["claude:opus"]
+  }
+}
+EOF
+  if [[ -z "${DRY_RUN:-}" ]] && ! devin auth status >/dev/null 2>&1; then
+    echo "configure_devin: Devin is not logged in — run 'devin auth login'" >&2
+    exit 2
+  fi
 }
 
 # ===========================================================================
@@ -619,6 +642,12 @@ run_codex() {
   run_claude
 }
 
+# Run — Devin phase workers, Claude orchestrator and reviewer
+run_devin() {
+  log "claude -p orchestrator with Devin routing.phase lists"
+  run_claude
+}
+
 # ===========================================================================
 # Cost — claude executor
 # ===========================================================================
@@ -702,6 +731,12 @@ else:
     print("cached_input_tokens (excluded from budget):", cached)
 print("plan windows: read `quota-axi --provider codex` before and after the run")
 PY
+}
+
+# Cost — Devin token usage is unavailable
+cost_devin() {
+  cost_claude
+  echo "devin workers: token accounting unavailable"
 }
 
 # ===========================================================================

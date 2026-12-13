@@ -155,7 +155,8 @@ the foreign-orchestrator failures observed in F1-F5 while still allowing worker 
 
 The default is Claude workers. You choose executors with `routing.phase` lists in
 `.claude/workflow-kit.json`: each tier (`light`, `standard`, `deep`) takes an ordered list of
-`executor:model` targets, where the executor is `claude`, `pi`, or `codex`. The shipped
+`executor:model` targets, where the executor is `claude`, `pi`, `codex`, or `devin`. Devin is
+allowed for phase workers and review only. Its token accounting is unavailable. The shipped
 defaults are:
 
 | Executor | Light | Standard | Deep |
@@ -194,13 +195,32 @@ implementer):
 }
 ```
 
+For Devin workers, keep the Claude reviewer. Devin is supported in phase lists and
+`routing.review` only. Install the Devin CLI, then run `devin auth login` and check with
+`devin auth status`. Devin token accounting is unavailable.
+
+```json
+{
+  "version": 2,
+  "routing": {
+    "phase": {
+      "light":    ["devin:swe-1-6-slow"],
+      "standard": ["devin:swe-1-6-slow"],
+      "deep":     ["devin:swe-1-6-slow"]
+    },
+    "review": ["claude:opus"]
+  }
+}
+```
+
 The per-worker wall-clock budget is `implementPlan.phase.timeBudget` (default 30 minutes).
 Every other setting (verify skill, self-verify limit, review, E2E, PR creation, address-pr
 and pm options) lives in the same file; the key tables in the `implement-plan` and
 `address-pr` SKILL.md files list them all.
 
 For pi, install the `pi` CLI and authenticate its `opencode-go` provider. For Codex,
-install the Codex CLI and sign in with a ChatGPT plan. The orchestrator creates the
+install the Codex CLI and sign in with a ChatGPT plan. For Devin, install the Devin CLI
+and run `devin auth login`. The orchestrator creates the
 per-worktree `.agents/skills` link Codex needs; no manual skill-link setup is required.
 
 The gate-verify role defaults to `claude:sonnet` (use `claude:haiku` only for a

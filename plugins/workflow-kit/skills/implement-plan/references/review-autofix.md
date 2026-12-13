@@ -18,15 +18,17 @@ raw diff or verbatim E2E failures.
 Both targets always come from the router, per `references/routing.md` § "Calling the
 router", with `--project-dir <run-root>` (the repo root the run started from). Call
 `--role review`, adding `--exclude-executor codex` when any phase or fix spawn record in this
-run used a `codex:*` target, and `--role e2e`. Each `target` is an `executor:model` address.
+run used a `codex:*` target, and `--exclude-executor devin` when any used `devin:*`; call
+`--role e2e` separately. Each `target` is an `executor:model` address.
 On `target: null` or a router failure (non-zero exit, empty stdout, non-JSON), use that role's
 first target from `config.py defaults` (§ "Fail-safe"). SKILL.md § "Reviewer diversity"
-applies to the routed review target and gates a codex reviewer: it never checks a `codex:*`
-implementer. If a routed codex reviewer still would, refuse it with the family-diversity
+applies to the routed review target: a codex reviewer never checks a `codex:*`
+implementer, and a devin reviewer never checks a `devin:*` implementer. If either routed
+reviewer still would, refuse it with the family-diversity
 error and do not spawn the review.
 When enabled, spawn ONE review sub-agent and ONE E2E sub-agent together on the same `HEAD`.
 Use the executor registry and background spawn contract for each. Both share the worktree
-and the Step 5 concurrent-worker limit. Give each its own runaway timer: the review uses its
+and the Step 5 concurrent-worker limit. Apply each executor's runaway guard: the review uses its
 resolved tier budget; E2E uses `implementPlan.e2e.timeBudget` and `implementPlan.e2e.tokenCeiling`. Record the spawn
 time for E2E. Wait for both enabled workers before 8b, even when one finishes much earlier.
 
@@ -85,7 +87,7 @@ The other worker's result still counts. Do not re-run the stopped worker automat
 that round. Wait for the other worker before continuing. A Step 8 runaway does not enter
 the Step 6 opus rescue; it is an open result for the user.
 
-**Foreign review executors (`pi`, `codex`).** A foreign reviewer cannot invoke the `skills.review` skill
+**Foreign review executors (`pi`, `codex`, `devin`).** A foreign reviewer cannot invoke the `skills.review` skill
 (no `Skill` tool). Give it a written review handoff instead: the diff command above, the
 project's architecture skill named by path (5a.2 § 3), the review scope (correctness,
 behavior changes, build/packaging, architecture-rule violations; no style), and the findings
@@ -93,6 +95,10 @@ format above. Tell it not to modify files. Record in the report that the review 
 handoff, not from `skills.review` — it is not a like-for-like substitute.
 
 - **`pi`** → the 5a.3 pi spawn contract with the review handoff.
+- **`devin`** → the `references/executors.md` § devin spawn template in the integration
+  worktree, with `--prompt-file <review-handoff-file>` and `review` as the scratch stem.
+  Take findings from the final answer in `<scratch>/review.out`, in the existing findings
+  format above, including the confirmed path and diff range. Token accounting is unavailable.
 - **`codex`** → `codex exec`, **not** `codex exec review`. The native command cannot take
   instructions together with `--base` (`error: the argument '--base <BRANCH>' cannot be used
   with '[PROMPT]'`) and reports zero token usage. Spawn:
@@ -140,7 +146,8 @@ not in parallel**. Bundle the whole combined queue into ONE fix pass per round:
    inference); use the max across the bundle. Resolve that tier exactly like a phase worker
    (Step 5a.2), including its executor: route it with
    `--role phase --tier <tier> --project-dir <run-root>` (a fresh quota read per fix spawn),
-   adding `--exclude-executor codex` when every `routing.review` target is codex; on
+   adding `--exclude-executor codex` when every `routing.review` target is codex, or
+   `--exclude-executor devin` when every review target is devin; on
    `target: null` or a router failure, use that tier's first shipped target.
 2. Spawn ONE fix sub-agent (background; 5b guard) in the integration worktree. Payload: the
    verbatim at-threshold review findings, the E2E failed names, and the `evidence` path. The

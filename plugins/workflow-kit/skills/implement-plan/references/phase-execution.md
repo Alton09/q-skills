@@ -48,7 +48,8 @@ For each phase (sequential or parallel), build its handoff:
 the phase's tasks as light, standard, or deep, then always call the router with
 `--role phase --tier <tier> --project-dir <run-root>` (the repo root the run started from)
 per `references/routing.md` § "Calling the router", adding `--exclude-executor codex` when
-every `routing.review` target is codex (SKILL.md § "Reviewer diversity"), and use its
+every `routing.review` target is codex, or `--exclude-executor devin` when every review
+target is devin (SKILL.md § "Reviewer diversity"), and use its
 `target`. On `target: null`, a non-zero exit, empty stdout, or non-JSON output, use the
 tier's first shipped target from `config.py defaults` (§ "Fail-safe"). Either way the result
 is an `executor:model` address; split only on the first colon and use the matching registry
@@ -126,7 +127,8 @@ must read **before editing** (e.g. the project's architecture skill before touch
 and the skill it must follow **to finish** (the project's verify skill). Resolve each path
 the way that executor sees skills — for `pi`, inside the `--skill` directory (e.g.
 `<consumer .claude/skills>/verify/SKILL.md`); for `codex`, under `<worktree>/.agents/skills/`
-(e.g. `.agents/skills/verify/SKILL.md`). Foreign workers have no `Skill` tool, and
+(e.g. `.agents/skills/verify/SKILL.md`); for `devin`, use
+`<worktree>/.claude/skills/<name>/SKILL.md`. Foreign workers have no `Skill` tool, and
 description-triggered loading proved unreliable: on a 2026-09-18 run, pi workers never
 opened the architecture skill in five phases that moved code between layers, and only two of
 six opened `verify`.
@@ -135,8 +137,8 @@ Do **not** paste the commands a skill contains into the handoff — name the ski
 worker read it. Inlined commands make the worker follow the handoff instead of the skill, and
 hide whether it can follow a skill at all.
 
-Naming the path is what makes the skill reachable, for both foreign executors. Neither
-harness puts a skill's body in the model's context: `--skill` registers only the skill's
+Naming the path is what makes the skill reachable. Neither pi nor codex puts a skill's body
+in the model's context: `--skill` registers only the skill's
 name and description, exactly as `.agents/skills` discovery does for codex (measured
 2026-09-19 — a pi worker given `--skill` listed both probe skills by name and answered
 `UNKNOWN` for a passphrase written in their bodies, then read both files and answered

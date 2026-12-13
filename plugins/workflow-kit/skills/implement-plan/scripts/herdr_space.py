@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """One herdr workspace per running worker, closed when the worker finishes.
 
-Shared by implement-plan (codex/pi executor workers) and pm (claude --bg workers).
+Shared by implement-plan (codex/pi/devin executor workers) and pm (claude --bg workers).
+Devin views follow print-mode stdout (<scratch>/<phase>.out), which may be buffered
+until exit. The export file is written only at exit and is not a live view source.
 Every call is best-effort: it prints one JSON object and exits 0, so a herdr failure never
 blocks a spawn. Only argparse usage errors exit 2.
 
@@ -9,8 +11,8 @@ Commands:
   available [--project-dir D]
   open --label L --cwd D --command CMD [--project-dir D]
   close --label L [--if-idle] [--project-dir D]
-  mirror --label L --pid P --file F --format codex|pi [--err E] [--cwd D] [--project-dir D]
-  view --pid P --file F --format codex|pi [--err E] [--label L]
+  mirror --label L --pid P --file F --format codex|pi|devin [--err E] [--cwd D] [--project-dir D]
+  view --pid P --file F --format codex|pi|devin [--err E] [--label L]
   sweep [--project-dir D]   close executor spaces whose viewer has exited
 """
 
@@ -29,7 +31,7 @@ import time
 from typing import Any, Callable, Sequence
 
 
-EXECUTOR_PREFIXES = ("codex:", "pi:")
+EXECUTOR_PREFIXES = ("codex:", "pi:", "devin:")
 HERDR_TIMEOUT = 10
 FOLLOW_INTERVAL = 0.25
 CLOSE_DELAY = 3.0
@@ -284,10 +286,17 @@ def render_pi(event: dict[str, Any]) -> list[str]:
     return []
 
 
-RENDERERS: dict[str, Callable[[dict[str, Any]], list[str]]] = {"codex": render_codex, "pi": render_pi}
+def render_devin(line: str) -> list[str]:
+    """Print-mode stdout is plain text, even when a line happens to be valid JSON."""
+    return [line]
+
+
+RENDERERS: dict[str, Callable[[Any], list[str]]] = {"codex": render_codex, "pi": render_pi, "devin": render_devin}
 
 
 def render_line(line: str, fmt: str) -> list[str]:
+    if fmt == "devin":
+        return RENDERERS[fmt](line)
     line = line.strip()
     if not line:
         return []
@@ -329,8 +338,9 @@ def follow(pid: int, file: Path, fmt: str, out: Any = sys.stdout) -> None:
                     print(rendered, file=out, flush=True)
             continue
         if not running:
-            for rendered in render_line(buffer, fmt):
-                print(rendered, file=out, flush=True)
+            if buffer:
+                for rendered in render_line(buffer, fmt):
+                    print(rendered, file=out, flush=True)
             return
         time.sleep(FOLLOW_INTERVAL)
 

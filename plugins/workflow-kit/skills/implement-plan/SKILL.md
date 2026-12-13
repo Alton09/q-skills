@@ -291,11 +291,12 @@ Two rules are load-bearing and easy to get wrong:
 
 ### 5b. Runaway guard
 
-Every sub-agent runs under a **wall-clock budget** (`implementPlan.phase.timeBudget`) and a **token
-ceiling** checked on completion (`implementPlan.phase.tokenCeiling.<tier>`, or `implementPlan.phase.codexTokenCeiling.<tier>` for codex). Claude and codex workers get a
+Every sub-agent runs under a **wall-clock budget** (`implementPlan.phase.timeBudget`) and, except devin,
+a **token ceiling** checked on completion (`implementPlan.phase.tokenCeiling.<tier>`, or `implementPlan.phase.codexTokenCeiling.<tier>` for codex). Claude and codex workers get a
 parallel background Bash `sleep` timer whose notification wakes the orchestrator; codex's
-command `timeout` has a five-minute margin and is only a backstop, while pi uses `timeout`
-directly. On a trip, stop the worker with its executor binding (`TaskStop`, process-group
+command `timeout` has a five-minute margin and is only a backstop, while pi and devin use `timeout`
+directly (devin token accounting is unavailable). On a trip, stop the worker with its
+executor binding (`TaskStop`, process-group
 kill, or process-tree kill), page the user via `skills.notify`, and wait.
 
 → Full procedure, resumption model, and the notify payload: **`references/runaway-guard.md`**.
@@ -376,7 +377,7 @@ truncated mid-artifact, re-spawn as usual and say so in the report.
 **On Hard Stop (`selfVerifyLimit` gate failures):**
 
 Before paging the user, run a bounded **escalation pass** — the same Step 5 delegation loop
-with the rescue target forced to `claude:opus` (switching executor first for pi/codex), an extended 5b budget (`implementPlan.escalation.tokenCeiling` /
+with the rescue target forced to `claude:opus` (switching executor first for pi/codex/devin), an extended 5b budget (`implementPlan.escalation.tokenCeiling` /
 `implementPlan.escalation.timeBudget`), a richer payload (full failure history + "diagnose root cause
 before fixing"), and capped at `implementPlan.escalation.attempts` (default 2). It reuses the existing
 machinery, so it inherits the runaway guard automatically — not a separate skill. The plan
@@ -596,6 +597,7 @@ run.
   - `pi`: <new tokens, plus cache-read tokens separately>; equivalent value: <sum of
     `cost.total`, labelled flat-rate equivalent value — not metered spend>. If an exit-time
     record is missing, print `token accounting unavailable`.
+  - `devin`: `token accounting unavailable`.
   - `codex`: <new tokens>; plan-window usage: <5-hour and weekly first/last values and
     deltas from the token-count records>; no dollars. If either required record is absent,
     the later value is lower, or `resets_at` changed, print `token accounting unavailable`
@@ -720,7 +722,10 @@ Codex model is GPT family, so a codex reviewer never differs in family from a co
 implementer. When every `routing.review` target is `codex:*`, pass `--exclude-executor codex`
 on every phase, retry, and fix router call. When a phase tier list is also all `codex:*`, fail
 at startup (Step 0) with an error that names the family-diversity rule, includes the review
-list and that tier list, and says **do not start the run**. A mixed review list is handled by
+list and that tier list, and says **do not start the run**. Apply the same exclusion and
+Step 0 refusal to devin: exclude devin from phase/retry/fix calls when review is all
+`devin:*`, and exclude devin from review calls after any `devin:*` phase or fix; a devin
+reviewer must never check a devin implementer. A mixed review list is handled by
 the review router call (`references/routing.md` § "Calling the router"). A codex reviewer over
 pi or Claude implementers is valid; pi workers with a codex reviewer is the pairing to evaluate
 as a cheap, family-diverse default. No bake-off measured review judgement on a real diff, so

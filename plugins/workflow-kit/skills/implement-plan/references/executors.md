@@ -179,9 +179,49 @@ entries below apply to it unchanged.
   for example a `.claude/skills/skills` self-link. The orchestrator, never the user, does
   this; pi's no-`.agents` rule still applies only to pi.
 
+### `devin`
+
+- **Spawn command template:** Run with `Bash(run_in_background: true)`:
+  ```bash
+  cd <worktree> && { setsid timeout -k <grace> <budget-secs> devin -p \
+    --respect-workspace-trust false --permission-mode dangerous --model <model> \
+    --prompt-file <handoff-file> </dev/null > <scratch>/<phase>.out \
+    2> <scratch>/<phase>.err & pid=$!; echo $pid > <scratch>/<phase>.pid
+    <space> mirror --label 'devin:<run>/<phase>' --pid $pid --format devin --cwd <worktree> \
+      --file <scratch>/<phase>.out --err <scratch>/<phase>.err >/dev/null 2>&1
+    wait $pid; rc=$?; <space> close --if-idle --label 'devin:<run>/<phase>' >/dev/null 2>&1; (exit $rc); }
+  ```
+  The `<space>` lines open and close the worker's herdr space (§ "Herdr spaces").
+  Use the plain wall-clock budget, as for pi. Measured 2026-12-13 (Devin CLI
+  3000.17.16): `--prompt-file` with `</dev/null` works; an argv prompt after other flags
+  is read as `[PATH]` and exits 2. Print-mode stdout is the whole final answer, with no
+  usage numbers; stderr was empty on success. The final-answer source is
+  `<scratch>/<phase>.out`. Print mode may buffer until exit, leaving the live view empty.
+  Success exits 0, an invalid model exits 1 with available models on stderr, and timeout
+  exits 124. Skip `--sandbox`: it forces autonomous mode, ignores the permission mode,
+  and failed without `socat` in the probe.
+- **Model address syntax:** `devin:<model>`; pass the suffix as `--model <model>`.
+  Before spawning, run `devin models list --format json` and reject a suffix absent from
+  `.families[].variants[].model_uid`; name the executor and id in the error. If listing
+  fails, do not spawn. The probe's Free account accepted `swe-1-6-slow` and
+  `swe-2-flash-medium`. Use `devin:swe-1-6-slow` in examples; `swe-1-6-fast` was absent
+  from the list, and it and `swe-1-6` failed with a Pro-upgrade message (exit 1).
+- **Stop mechanism:** TERM the recorded process group: `kill -TERM -- -<pid>`, then
+  check for leftover tool processes with `pgrep -f` using the worker's command patterns.
+  The 2026-12-13 probe's `sleep 300` used its own group/session, but Devin cleaned it up
+  on SIGTERM. Keep the leftover check as a safety net; see `references/runaway-guard.md`
+  § "Stop".
+- **Token-accounting extraction:** `unavailable`. Devin exposes no usage in print mode,
+  so there is no token ceiling check; only the wall-clock budget applies. Record
+  `token accounting unavailable` at exit and read the final answer from stdout.
+- **Setup:** None. Devin reads `.claude/skills/**/SKILL.md`, `CLAUDE.md`, and `AGENTS.md`
+  in place; do not add an `.agents` symlink. The orchestrator never reads, copies, or
+  prints Devin's debug logs under `~/.local/share/devin/cli/logs/`.
+
 ## Herdr spaces
 
-Every pi and codex spawn (phase, retry, escalation, gate, review, fix, and E2E) gets its own
+Every pi and codex spawn (phase, retry, escalation, gate, review, fix, and E2E), and every
+devin spawn (phase, retry, review, and fix), gets its own
 herdr workspace, so the user can watch the worker live. The space opens right after the spawn
 and closes when the worker exits. `<space>` is `python3
 <implement-plan-dir>/scripts/herdr_space.py`, where `<implement-plan-dir>` is this skill's
@@ -191,7 +231,8 @@ directory (from address-pr: `<skill-dir>/../implement-plan`).
   worktree directory name, and `<phase>` is the stem the spawn uses for its scratch files, so
   the label is unique per spawn. A retry that reuses the label replaces the old space,
   including a `starting:<label>` space left by interrupted startup.
-- **View:** the pane runs `herdr_space.py view`. The view renders the worker's JSON stream
+- **View:** the pane runs `herdr_space.py view`. For devin it follows plain-text stdout,
+  which may stay empty until exit. For pi and codex it renders the worker's JSON stream
   (commands, exit codes, file changes, messages, errors, and token totals) and follows it
   until the worker PID exits. Then it prints the stderr tail and closes its own space,
   retrying the close once on failure. It is

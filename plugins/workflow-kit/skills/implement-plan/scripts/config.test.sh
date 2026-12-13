@@ -280,3 +280,42 @@ PY
 )
 [ "$out" = "[]" ] || fail "LEGACY keys missing from SCHEMA: $out"
 pass
+
+# 18 Devin is valid only for phase and review routing.
+next; reset
+echo '{"version":2,"routing":{"phase":{"light":["devin:swe-1-6-fast"]},"review":["devin:opus"]}}' >"$proj"
+run dump --project-dir "$tmp/proj"
+expect_rc 0
+expect '.routing.phase.light' '["devin:swe-1-6-fast"]'
+expect '.routing.review' '["devin:opus"]'
+for role in gateVerify prFix e2e; do
+  echo "{\"version\":2,\"routing\":{\"$role\":[\"devin:x\"]}}" >"$proj"
+  run dump --project-dir "$tmp/proj"
+  expect_rc 1
+  expect_err "config.py: $proj: routing.$role: target \"devin:x\" is not allowed here (devin runs only routing.phase.* and routing.review)"
+done
+echo '{"routing":{"orchestrator":["devin:x"]}}' >"$proj"
+run dump --project-dir "$tmp/proj"
+expect_rc 1
+expect_err "config.py: $proj: routing.orchestrator: target \"devin:x\" must be claude:* (runs through the Agent tool)"
+pass
+
+# 19 Restricted lists retain the target shape checks and other executors.
+next; reset
+for role in gateVerify prFix e2e; do
+  for targets in '[]' '"claude:sonnet"' '["devin:"]' '["bogus:x"]'; do
+    echo "{\"routing\":{\"$role\":$targets}}" >"$proj"
+    run dump --project-dir "$tmp/proj"
+    expect_rc 1
+    expect_err "config.py: $proj: routing.$role: "
+    case "$targets" in
+      '["devin:"]') expect_err 'empty model in "devin:"' ;;
+      '["bogus:x"]') expect_err '(expected claude|pi|codex|devin)' ;;
+      *) expect_err 'must be a non-empty array of target strings' ;;
+    esac
+  done
+  echo "{\"routing\":{\"$role\":[\"sonnet\",\"pi:x\",\"codex:x\"]}}" >"$proj"
+  run dump --project-dir "$tmp/proj"
+  expect_rc 0
+done
+pass

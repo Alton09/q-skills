@@ -39,7 +39,7 @@ below, read it as "the failed phase or group."
 
 3. **Run the escalation pass** (reuse Step 5a.2 handoff + 5a.3 single-phase execution +
    Step 6 gate-verify), with these overrides:
-   - **Rung 1 switches executor first:** a failed `pi:*` or `codex:*` worker is rescued by
+   - **Rung 1 switches executor first:** a failed `pi:*`, `codex:*`, or `devin:*` worker is rescued by
      `claude:opus`; a failed `claude:*` worker stays on `claude:opus`. This executor switch
      is stronger than a same-harness model bump and is the default rescue address regardless
      of the phase's complexity classification.

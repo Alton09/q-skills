@@ -28,15 +28,19 @@ for Claude or walk and stop the codex process tree while its parent is still ali
 the user (below). When the worker completes first, `TaskStop` its timer immediately so an old
 attempt, completed phase, or parallel sibling's timer cannot stop later work.
 
-Pi enforces the budget directly with `timeout -k <grace> <budget-secs>`. Codex's command
+Pi and devin enforce the budget directly with `timeout -k <grace> <budget-secs>`. Codex's command
 uses `timeout -k <grace> <budget-plus-5-min-secs>`—the wall-clock budget plus a five-minute
-margin—only as a backstop for a missed timer wakeup. Exit 124 from either pi/codex spawn, or
+margin—only as a backstop for a missed timer wakeup. Exit 124 from a pi/codex/devin spawn, or
 137 when `timeout -k` had to KILL it, is a wall-clock trip handled by **On either trip**, not
 an ordinary worker failure: do not gate-verify, retry, or escalate. Do not use
 `ScheduleWakeup`, which is available only in `/loop` dynamic mode. Stop returns only status,
 not partial work—report what the orchestrator last knew, not a recovered transcript.
+Pi and devin need no separate timer; after a devin timeout, also run its leftover-process
+check from § "Stop".
 
-**Token ceiling (on completion).** When the sub-agent returns, compare its budget figure
+**Token ceiling (on completion).** Devin has no token ceiling check: token accounting is
+unavailable, so only its wall-clock budget applies. For other executors, when the sub-agent
+returns, compare its budget figure
 against the resolved light/standard/deep tier ceiling in Configuration
 (`implementPlan.phase.tokenCeiling.<tier>`, `implementPlan.phase.codexTokenCeiling.<tier>`, `implementPlan.escalation.tokenCeiling` for escalation attempts, or
 `implementPlan.e2e.tokenCeiling` for E2E): Claude uses
@@ -92,6 +96,13 @@ For all other workers:
 
 - **`claude`** → `TaskStop`. Returns only status, no partial work.
 - **`pi`** → kill the worker's **process group**. Killing only the wrapper PID orphans the real `pi` subprocess, which continues running and spending. Launch the worker under `setsid` (see `phase-execution.md` § 5a.3) so its PID is also its process-group ID, and record that PID in a pidfile. Stop it with `kill -TERM -- -<pid>`. Do not enable shell job control for this instead: the Claude Code Bash tool runs commands through zsh `eval`, where it fails with `(eval):set:1: can't change option: -m` and the worker never starts (measured 2026-09-18).
+- **`devin`** → kill the recorded **process group** with `kill -TERM -- -<pid>` after
+  launching under `setsid` and recording its PID, as in `references/executors.md` § devin.
+  Measured 2026-12-13: the tool's `sleep 300` ran in its own group/session, but Devin
+  cleaned it up on SIGTERM; the launcher group and `pgrep -f 'sleep 300'` were empty
+  after stop. Always run a `pgrep -f` leftover check for the worker's tool command
+  patterns after stopping, including a timeout. Inspect matches for this worker before
+  stopping any leftovers; do not kill unrelated processes.
 - **`codex`** → kill the worker's **process tree**, not only its group. `codex exec` runs each tool command inside `codex-linux-sandbox`, which calls `setsid` itself; a group kill of the `setsid` launcher left the sandboxed command (and its children, e.g. a Gradle build) running, reparented to init (measured 2026-09-18). Walk the tree from the pidfile PID **before** killing anything — once the parent dies the sandbox helper is no longer reachable — then TERM every process group in it:
   ```bash
   descendants() { local c; for c in $(ps -o pid= --ppid "$1"); do echo "$c"; descendants "$c"; done; }
@@ -103,7 +114,7 @@ For all other workers:
 
 ### Pace
 
-The orchestrator is always Claude Code regardless of which executor the workers use. `PACE` (background spawning and the parallel-group structure) is therefore available for **every** executor. Pi and codex workers do **not** force a parallel-group demotion — that is the direct consequence of moving the harness choice to the worker level rather than the orchestrator. This is the opposite of the opencode outcome, where the foreign orchestrator lost group control because the entire run ran inside opencode.
+The orchestrator is always Claude Code regardless of which executor the workers use. `PACE` (background spawning and the parallel-group structure) is therefore available for **every** executor. Pi, codex, and devin workers do **not** force a parallel-group demotion — that is the direct consequence of moving the harness choice to the worker level rather than the orchestrator. This is the opposite of the opencode outcome, where the foreign orchestrator lost group control because the entire run ran inside opencode.
 
 ### Token accounting
 
@@ -155,6 +166,10 @@ quota.
   ```
   The transcript contains no dollar figure. Leave orchestrator cost as `token accounting
   unavailable`; F4 forbids a price-based estimate.
+
+- **`devin`** → token accounting is `unavailable`; there is no token ceiling check.
+  At exit, record `token accounting unavailable` and use `<scratch>/<phase>.out` as the
+  final answer. Print-mode stdout has no usage numbers. Never read Devin's debug logs.
 
 - **`claude`** → totals arrive in the completion notification; nothing extra required.
 - **`pi`** → `--mode json` writes a JSONL event stream to stdout. Token and cost data live at `.message.usage` on `message_end` events where `.message.role == "assistant"`. Top-level usage on `turn_end`, `agent_end`, and `agent_settled` is `null`; there is **no run-level aggregate event**. At exit, run this one command; it emits the token fields and the last assistant text as `final_answer`:

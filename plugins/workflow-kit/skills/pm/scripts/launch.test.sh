@@ -99,6 +99,21 @@ printf '%s' "$herdr_command" | check 'import json,sys; x=json.load(sys.stdin); a
 herdr_command=$(python3 "$launch" command --item "$item_path" --kind implement --model opus --repo "$tmp/project" --herdr)
 printf '%s' "$herdr_command" | check 'import json,sys; x=json.load(sys.stdin); assert json.loads(x["argv"][x["argv"].index("--settings") + 1])["env"] == {"PR_RETRO_NUDGE": "0", "HERDR_ENV": "0", "WORKFLOW_KIT_HERDR": "1"}, x'
 
+# The project's pm.workerPermissionMode sets the mode for every kind.
+cp "$tmp/project/.claude/workflow-kit.json" "$tmp/project-config.json"
+printf '%s\n' '{"pm":{"maxWorkers":3,"workerPermissionMode":"bypassPermissions"}}' >"$tmp/project/.claude/workflow-kit.json"
+for kind in plan implement ci sync comments; do
+  mode_command=$(python3 "$launch" command --item "$item_path" --kind "$kind" --model opus --repo "$tmp/project" --handoff handoff.md --out out.md --pr 42)
+  printf '%s' "$mode_command" | check 'x=json.load(sys.stdin); assert x["argv"][:5] == ["claude", "--bg", "--permission-mode", "bypassPermissions", "--model"], x'
+done
+printf '%s\n' '{"pm":{"workerPermissionMode":"plan"}}' >"$tmp/project/.claude/workflow-kit.json"
+rc=0
+mode_command=$(python3 "$launch" command --item "$item_path" --kind implement --model opus --repo "$tmp/project" 2>"$tmp/mode.err") || rc=$?
+[ "$rc" -eq 2 ]
+[ -z "$mode_command" ]
+grep -Fq 'pm.workerPermissionMode' "$tmp/mode.err"
+cp "$tmp/project-config.json" "$tmp/project/.claude/workflow-kit.json"
+
 # A relative item plan is vault-relative, and --notify-cmd fills the protocol command.
 python3 "$script_dir/dossier.py" item set "$item_path" "plan=Plans/relative.md" >/dev/null
 notify="$tmp/notify me.sh"

@@ -210,7 +210,8 @@ def command(args: argparse.Namespace) -> dict[str, Any]:
     if args.herdr:
         env["WORKFLOW_KIT_HERDR"] = "1"
     settings = json.dumps({"env": env})
-    argv = ["claude", "--bg", "--permission-mode", "auto", "--model", args.model, "-n", name, "--settings", settings, prompt]
+    mode = dossier.pm_config(repo)[0]["workerPermissionMode"]
+    argv = ["claude", "--bg", "--permission-mode", mode, "--model", args.model, "-n", name, "--settings", settings, prompt]
     return {"name": name, "argv": argv, "prompt": prompt}
 
 

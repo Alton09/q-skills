@@ -60,8 +60,8 @@ are on; report any `warnings` once. On `skipped` or a `warning`, tell the user o
 continue without spaces. Report a herdr.py exit 2 stderr message once and continue; it never
 blocks a launch.
 
-Run `dossier.py checks --project-dir <repo> --session "$CLAUDE_CODE_SESSION_ID"` and print
-every entry in `fixes`. Advise the project manager session to use permission mode `auto`.
+Run `dossier.py checks --project-dir <repo> --session "$CLAUDE_CODE_SESSION_ID" --vault <vault>`
+and print every entry in `fixes`. Advise the project manager session to use permission mode `auto`.
 `permissionMode` is the configured default; `sessionPermissionMode` comes from this session's
 transcript. Continue after the fixes. Follow `references/workers.md` § "Permissions and trust"
 for the trust and allow-rule setup.
@@ -176,7 +176,9 @@ brief, decisions, log, items, and board together.
 Send every vault write through the dossier workflow: use `dossier.py item new` or `dossier.py
 item set` for structured state instead of reimplementing item parsing, and after authoring a
 brief, design note, decision, or log entry include its path in `dossier.py sync --vault <vault>
--m <message> --board <feature-dir> -- <paths...>`. Do not run vault git commands directly.
+-m <message> --board <feature-dir> -- <paths...>`. `sync` detects the vault's mode, so use
+the same command for every vault. A `local` or `commit` result with `ok: true` is success.
+Do not run vault git commands directly.
 Treat an `ok:false` conflict or error as a user-visible stop; never force-push. Never hand-edit
 `board.md` because the generated view must agree with the item files.
 

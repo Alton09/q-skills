@@ -490,7 +490,8 @@ with patch.object(dossier, 'conflict_paths', return_value=['Features/alpha/board
     assert '[[items/valid]]' in (feature / 'board.md').read_text()
     assert not any(call.args[1:] == ('rebase', '--abort') for call in git.call_args_list)
 # The sync result also includes warnings returned by recovery.
-with patch.object(dossier, 'commit_if_staged', return_value=False), \
+with patch.object(dossier, 'vault_mode', return_value='git'), \
+        patch.object(dossier, 'commit_if_staged', return_value=False), \
         patch.object(dossier, 'conflict_paths', return_value=['Features/alpha/board.md']), \
         patch.object(dossier, 'continue_board_rebase', return_value=(True, [], warnings)), \
         patch.object(dossier, 'git') as git:
@@ -542,4 +543,142 @@ printf '%s\n' '{"permissionMode":"bypassPermissions"}' >"$HOME/.claude/projects/
 run checks --project-dir "$tmp/project_under score" --session underscore
 expect .sessionPermissionMode '"bypassPermissions"'
 expect '.fixes[-1] | startswith("this pm session runs in permission mode bypassPermissions")' true
+pass
+
+# Vaults for the mode cases. The ceiling stops git from finding a repository above $tmp.
+export GIT_CEILING_DIRECTORIES="$tmp"
+new_vault() {
+  run init --vault "$1" --feature alpha
+  run item new --feature-dir "$1/Features/alpha" --slug one --title One --set stage=plan
+}
+new_repo_vault() {
+  git init --initial-branch=main "$1" >/dev/null
+  configure_repo "$1"
+  new_vault "$1"
+}
+vault_sync() {
+  run sync --vault "$1" -m "$2" --board "$1/Features/alpha" --board "$1/Features/_project"
+}
+boards_current() {
+  grep -Fq '[[items/one]]' "$1/Features/alpha/board.md" || fail "feature board not current"
+  grep -Fq '[[Features/alpha/items/one\|one]]' "$1/Features/_project/board.md" || fail "project board not current"
+}
+
+# 26. A plain directory only regenerates boards and reports malformed items.
+n=26
+plain="$tmp/plain-vault"
+new_vault "$plain"
+vault_sync "$plain" 'local sync'
+expect . '{"ok":true,"mode":"local","committed":false,"attempts":0,"warnings":[]}'
+boards_current "$plain"
+[ ! -e "$plain/.git" ] || fail "local sync created .git"
+printf 'not frontmatter\n' >"$plain/Features/alpha/items/broken.md"
+vault_sync "$plain" 'local warnings'
+expect .ok true
+expect '.warnings | length' 2
+expect '.warnings | all(contains("alpha/items/broken.md"))' true
+rm "$plain/Features/alpha/items/broken.md"
+pass
+
+# 27. A new repository without commits or upstream commits the paths, then the boards.
+n=27
+solo="$tmp/solo-vault"
+new_repo_vault "$solo"
+vault_sync "$solo" 'first sync'
+expect . '{"ok":true,"mode":"commit","committed":true,"attempts":0,"warnings":[]}'
+boards_current "$solo"
+[ "$(git -C "$solo" log --format=%s)" = "$(printf 'first sync (board)\nfirst sync')" ] || fail "commit mode history"
+[ -z "$(git -C "$solo" status --porcelain)" ] || fail "commit mode left dirty files"
+head=$(git -C "$solo" rev-parse HEAD)
+vault_sync "$solo" 'no changes'
+expect . '{"ok":true,"mode":"commit","committed":false,"attempts":0,"warnings":[]}'
+[ "$(git -C "$solo" rev-parse HEAD)" = "$head" ] || fail "no-change sync created a commit"
+pass
+
+# 28. A failed commit in commit mode is reported.
+n=28
+printf '#!/bin/sh\necho refused >&2\nexit 1\n' >"$solo/.git/hooks/pre-commit"
+chmod +x "$solo/.git/hooks/pre-commit"
+printf 'change\n' >>"$solo/Features/alpha/log.md"
+vault_sync "$solo" 'refused commit'
+expect . '{"ok":false,"mode":"commit","error":"refused","attempts":0,"warnings":[]}'
+rm "$solo/.git/hooks/pre-commit"
+pass
+
+# 29. A vault with an upstream stays in git mode and pushes.
+n=29
+git init --bare --initial-branch=main "$tmp/mode-remote.git" >/dev/null
+git -C "$solo" remote add origin "$tmp/mode-remote.git"
+git -C "$solo" push -u origin main >/dev/null 2>&1 || fail "seed upstream"
+vault_sync "$solo" 'upstream sync'
+expect .ok true
+expect .mode '"git"'
+expect .attempts 1
+[ "$(git --git-dir="$tmp/mode-remote.git" rev-parse main)" = "$(git -C "$solo" rev-parse HEAD)" ] || fail "git mode did not push"
+pass
+
+# 30. A configured upstream with a missing tracking ref is still git mode.
+n=30
+git -C "$solo" update-ref -d refs/remotes/origin/main
+git -C "$solo" rev-parse '@{u}' >/dev/null 2>&1 && fail "tracking ref still resolves"
+git --git-dir="$tmp/mode-remote.git" update-ref -d refs/heads/main
+vault_sync "$solo" 'missing tracking ref'
+expect .ok false
+expect .mode '"git"'
+pass
+
+# 31. A detached HEAD stays in git mode and fails.
+n=31
+detached="$tmp/detached-vault"
+new_repo_vault "$detached"
+vault_sync "$detached" 'before detach'
+git -C "$detached" checkout --detach >/dev/null 2>&1 || fail "detach"
+printf 'change\n' >>"$detached/Features/alpha/log.md"
+vault_sync "$detached" 'detached sync'
+expect .ok false
+expect .mode '"git"'
+pass
+
+# 32. A vault inside a parent repository is not local; other git errors are git mode.
+n=32
+git init --initial-branch=main "$tmp/parent-repo" >/dev/null
+configure_repo "$tmp/parent-repo"
+nested="$tmp/parent-repo/vault"
+new_vault "$nested"
+vault_sync "$nested" 'nested sync'
+expect .ok true
+expect .mode '"commit"'
+PYTHONDONTWRITEBYTECODE=1 python3 - "$here" "$solo" <<'PY' || fail "vault mode edges"
+from pathlib import Path
+from subprocess import CompletedProcess
+import sys
+from unittest.mock import patch
+sys.path.insert(0, sys.argv[1])
+import dossier
+repo = Path(sys.argv[2])
+assert dossier.vault_mode(repo / '.git') == 'local'
+with patch.object(dossier, 'git', return_value=CompletedProcess([], 128, '', 'fatal: detected dubious ownership')):
+    assert dossier.vault_mode(repo) == 'git'
+PY
+pass
+
+# 33. checks reports the vault mode and warns once for local and commit vaults.
+n=33
+run checks --project-dir "$tmp/project"
+expect .vaultMode null
+base_fixes=$(jq -c .fixes <<<"$out")
+run checks --project-dir "$tmp/project" --vault "$tmp/missing-vault"
+expect .vaultMode null; expect .fixes "$base_fixes"
+run checks --project-dir "$tmp/project" --vault "$plain"
+expect .vaultMode '"local"'; expect '.fixes[:-1]' "$base_fixes"
+expect '.fixes[-1]' "\"vault $plain is not a git repository, so it has no history and no cross-machine merge; if it should have one, restore its .git directory\""
+run checks --project-dir "$tmp/project" --vault "$nested"
+expect .vaultMode '"commit"'; expect '.fixes[:-1]' "$base_fixes"
+expect '.fixes[-1]' "\"the branch of vault $nested has no upstream, so there is no cross-machine merge; set an upstream if you want one\""
+run checks --project-dir "$tmp/project" --vault "$solo"
+expect .vaultMode '"git"'; expect .fixes "$base_fixes"
+printf '%s\n' '{"permissionMode":"bypassPermissions"}' >"$HOME/.claude/projects/$(realpath "$tmp/project" | LC_ALL=C sed 's#[^A-Za-z0-9]#-#g')/pm-session.jsonl"
+run checks --project-dir "$tmp/project" --session pm-session --vault "$plain"
+expect '.fixes | length' "$(($(jq length <<<"$base_fixes") + 2))"
+expect '.fixes[-1] | startswith("this pm session runs in permission mode")' true
 pass

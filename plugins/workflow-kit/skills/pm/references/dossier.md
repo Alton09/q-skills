@@ -133,15 +133,32 @@ item without a worker); space runtime failures return JSON `warning` with exit 0
   `items` counts valid items, including completed and dropped ones; `warnings` lists skipped
   malformed items. Item cells use `[[Features/<dir>/items/<slug>\|<slug>]]`. `--project` and
   `--feature-dir` are mutually exclusive.
-- `sync --vault V -m MSG [--board D]... [--] [paths...]` → `{ok, committed, attempts, warnings}` on
-  success; failure has `ok:false`, `warnings`, and either `conflict` or `error`.
-  `warnings` collects feature and project board warnings, including rebase recovery. A rejected push is retried
-  up to three total attempts. Any `--board` also regenerates and stages the project board;
-  `--board V/Features/_project` requests the project board only. Rebase recovery regenerates
-  conflicting boards and keeps the local `_project/inbox.md`; other conflicts abort before
-  return.
-- `checks [--project-dir D] [--session ID]` →
-  `{allowRule, trusted, permissionMode, sessionPermissionMode, fixes}`. `permissionMode` is
+- `sync --vault V -m MSG [--board D]... [--] [paths...]` →
+  `{ok, mode, committed, attempts, warnings}` on success. Failure has `ok:false`, `mode`,
+  `warnings`, and either `conflict` or `error`. `mode` is detected on every run; no config key
+  sets it:
+  - `local`: the vault is not in a git work tree. `sync` regenerates the requested boards and
+    runs no git writes. It returns `ok: true`, `committed: false`, and `attempts: 0`.
+  - `commit`: the current branch has no configured upstream. `sync` commits the paths and then
+    the boards, without pull or push. Success and failure both have `attempts: 0`.
+  - `git`: the current branch has an upstream, HEAD is detached, or a git probe fails with an
+    error other than "not a git repository". `sync` commits, pulls with rebase, and pushes. A
+    rejected push is retried up to three total attempts. A failed add or commit of the paths
+    has no `attempts`; a conflict or a pull, board, or push failure has it.
+
+  `committed` covers the requested paths only, not the board commit. `warnings` collects
+  feature and project board warnings, including rebase recovery. Any `--board` also
+  regenerates the project board; `--board V/Features/_project` requests the project board
+  only; no `--board` regenerates nothing. Modes that commit also stage the regenerated boards.
+  Rebase recovery regenerates conflicting boards and keeps the local `_project/inbox.md`;
+  other conflicts abort before return.
+- `checks [--project-dir D] [--session ID] [--vault V]` →
+  `{allowRule, trusted, permissionMode, sessionPermissionMode, vaultMode, fixes}`. `vaultMode`
+  is the `sync` mode of `V`: `local`, `commit`, or `git`. It is null when `--vault` is omitted
+  or empty, or the directory is missing. `local` adds this fix: `vault <vault> is not a git
+  repository, so it has no history and no cross-machine merge; if it should have one, restore
+  its .git directory`. `commit` adds this fix: `the branch of vault <vault> has no upstream, so
+  there is no cross-machine merge; set an upstream if you want one`. `permissionMode` is
   the configured default. `sessionPermissionMode` is the last `permissionMode` string in
   `~/.claude/projects/<slug>/<session>.jsonl`, where `<slug>` is the resolved project path
   with every character outside ASCII `A-Z`, `a-z`, and `0-9` replaced by `-`. It is null

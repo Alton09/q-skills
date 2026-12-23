@@ -69,6 +69,12 @@ this configuration itself.
 }
 ```
 
+The vault can be one of three kinds: a Git repository whose branch has an upstream (commit,
+pull, and push), a Git repository without an upstream (commit only), or a folder that is not a
+Git repository (files only). pm detects the kind automatically, so no config key is needed. At
+startup it warns about a vault with no upstream or no Git repository. A non-Git vault relies on
+its sync tool for history and conflicts; pm does not detect or resolve conflict copies.
+
 Run the lead in `auto` permission mode. Trust the workspace and add the one-time
 `Bash(claude --bg *)` allow rule: worker commands begin with `claude --bg`, so wrapping them in
 `cd ... &&` prevents that rule from matching. The lead launches workers in `auto` too.

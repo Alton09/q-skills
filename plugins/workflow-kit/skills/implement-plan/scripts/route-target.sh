@@ -4,7 +4,7 @@
 #
 # Usage:
 #   route-target.sh --role phase|gateVerify|review|prFix|orchestrator|prep|e2e [--tier light|standard|deep]
-#                   [--exclude-executor <claude|pi|codex>]...
+#                   [--exclude-executor <claude|pi|codex|devin>]...
 #                   [--project-dir <dir>] [--user-config <file>] [--quota-json <file>]
 #
 # Prints exactly one JSON line on stdout and exits 0, except usage errors (exit 2,
@@ -18,7 +18,7 @@ QUOTA_PROVIDERS="claude codex cursor copilot grok kimi zai agy alibaba opencode-
 
 usage_error() {
   printf 'route-target.sh: %s\n' "$1" >&2
-  printf 'usage: route-target.sh --role phase|gateVerify|review|prFix|orchestrator|prep|e2e [--tier light|standard|deep] [--exclude-executor claude|pi|codex]... [--project-dir DIR] [--user-config FILE] [--quota-json FILE]\n' >&2
+  printf 'usage: route-target.sh --role phase|gateVerify|review|prFix|orchestrator|prep|e2e [--tier light|standard|deep] [--exclude-executor claude|pi|codex|devin]... [--project-dir DIR] [--user-config FILE] [--quota-json FILE]\n' >&2
   exit 2
 }
 
@@ -65,7 +65,7 @@ elif [ -n "$tier" ]; then
 fi
 for verify_ex in ${excludes[@]+"${excludes[@]}"}; do
   case "$verify_ex" in
-    claude|pi|codex) ;;
+    claude|pi|codex|devin) ;;
     *) usage_error "invalid --exclude-executor: $verify_ex" ;;
   esac
 done
@@ -135,6 +135,14 @@ targets=$(jq -c --argjson ex "$excludes_json" '
          provider: (split(":")[0] as $e | .[($e | length) + 1:] as $m
            | if $e == "pi" then (if ($m | contains("/")) then ($m | split("/")[0]) else "pi" end)
              else $e end)})' <<<"$list")
+
+# A prFix fallback can inherit Devin targets from routing.phase.standard.
+if [ "$role" != phase ] && [ "$role" != review ]; then
+  while IFS= read -r target; do
+    warn "devin is not allowed for role $role; dropped $target"
+  done < <(jq -r '.[] | select(.executor == "devin") | .target' <<<"$targets")
+  targets=$(jq -c 'map(select(.executor != "devin"))' <<<"$targets")
+fi
 
 if [ "$(jq 'length' <<<"$targets")" -eq 0 ]; then
   jq -nc --arg source "$source" --argjson warnings "$warnings" \

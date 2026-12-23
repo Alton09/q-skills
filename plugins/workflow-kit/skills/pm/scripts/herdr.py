@@ -4,7 +4,7 @@
 Each worker gets a workspace labeled `pm:<worker>` whose pane runs
 `claude attach <short id>`. The space closes when the worker finishes. A paused worker
 keeps its space so the user can answer there. Low-level herdr calls live in
-implement-plan's `herdr_space.py`, which also mirrors codex/pi executor workers.
+implement-plan's `herdr_space.py`, which also mirrors codex/pi/devin executor workers.
 """
 
 from __future__ import annotations

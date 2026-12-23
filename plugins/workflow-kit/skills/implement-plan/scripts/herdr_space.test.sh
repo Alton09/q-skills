@@ -146,6 +146,21 @@ p = sys.argv[1]; s = json.load(open(p)); s["workspaces"][-1]["workspace_id"] = "
 PYIDLE
 run sweep | check 'x=json.load(sys.stdin); assert x == {"closed": ["wa"]}, x'
 
+# Devin mirrors follow the stdout scratch file using the plain-text viewer.
+run mirror --label devin:wt/phase-1 --pid 4242 --file "$tmp/wt/phase-1.out" --format devin --cwd "$tmp/wt" \
+  | check 'x=json.load(sys.stdin); assert x["opened"] and "warning" not in x, x'
+python3 - "$HERDR_TEST_STATE" "$tmp/wt/phase-1.out" <<'PY'
+import json, shlex, sys
+state = json.load(open(sys.argv[1]))
+ws = next(w for w in state['workspaces'] if w['label'] == 'devin:wt/phase-1')
+pane = next(p for p in state['panes'] if p['workspace_id'] == ws['workspace_id'])
+argv = shlex.split(pane['fg'])
+assert argv[2] == 'view', argv
+assert argv[argv.index('--file') + 1] == sys.argv[2], argv
+assert argv[argv.index('--format') + 1] == 'devin', argv
+PY
+run close --label devin:wt/phase-1 | check 'x=json.load(sys.stdin); assert len(x["closed"]) == 1 and "warning" not in x, x'
+
 # herdr failures are one warning object with exit 0.
 HERDR_TEST_ERROR=1 run mirror --label codex:x --pid 1 --file f --format codex | check 'x=json.load(sys.stdin); assert x["warning"] == "fake herdr failure", x'
 
@@ -189,7 +204,7 @@ for failed in (["pane", "run"], ["workspace", "rename"]):
 
 # Interrupted startup is recoverable by explicit close or same-label replacement.
 # Both idle panes and running viewers are ours; user processes remain protected.
-for prefix in ('codex:', 'pi:'):
+for prefix in ('codex:', 'pi:', 'devin:'):
     label = prefix + 'interrupted'
     def starting(command):
         created = hs.checked(['workspace', 'create', '--label', 'starting:' + label, '--cwd', str(tmp), '--no-focus'])
@@ -238,6 +253,27 @@ pi = [
 out = strip([l for e in pi for l in hs.render_pi(e)])
 assert out == ["· hmm", "running", '→ bash {"command": "ls"}', "  no such file", "error: 401: key expired", "agent finished"], out
 assert hs.render_line("not json", "codex") == ["not json"] and hs.render_line("[1]", "pi") == []
+
+# Devin never JSON-parses stdout and preserves spaces, blank lines, and long text.
+devin_lines = ['  final answer  ', '', '   ', '{"type":"agent_end"}', '[1]', 'x' * 2100]
+with patch.object(hs.json, 'loads', side_effect=AssertionError('Devin must not parse JSON')):
+    for line in devin_lines:
+        assert hs.render_line(line, 'devin') == [line]
+
+# The actual view command drains buffered stdout, including an unterminated line.
+dead = subprocess.Popen(['true']); dead.wait()
+stream = tmp / 'phase-1.out'
+payload = '\n'.join(devin_lines)
+stream.write_text(payload)
+result = subprocess.run([sys.executable, str(Path(hs.__file__)), 'view', '--pid', str(dead.pid),
+                         '--file', str(stream), '--format', 'devin'], capture_output=True, text=True, check=True)
+assert '\n\n' + payload + '\n\n' + hs.BOLD + 'worker exited' in result.stdout, result.stdout
+# A newline-terminated file has no extra synthetic blank line; an empty file stays empty.
+for payload in ('\n'.join(devin_lines) + '\n', ''):
+    stream.write_text(payload)
+    buffer = io.StringIO()
+    hs.follow(dead.pid, stream, 'devin', out=buffer)
+    assert buffer.getvalue() == payload, repr(buffer.getvalue())
 
 # follow prints every event a live writer appends, including a final unterminated line.
 stream = tmp / "live.jsonl"

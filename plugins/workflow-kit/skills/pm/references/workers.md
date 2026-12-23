@@ -21,9 +21,9 @@ Spaces are on only when the project manager runs inside herdr (`HERDR_ENV=1`) an
   <short id>`, and its agent is named after the worker (`references/dossier.md` § "Worker
   names"). Attach by short id, never by name: `claude attach` matches names by prefix, so
   `<feature>-<slug>` is ambiguous once `<feature>-<slug>-plan` exists.
-- **Executor workers** (codex and pi phase, review, fix, and E2E workers inside a worker).
+- **Executor workers** (codex/pi/devin phase, review, fix, and E2E workers inside a worker).
   Pass `--herdr` to `launch.py command`. The worker then runs with `WORKFLOW_KIT_HERDR=1`, and
-  implement-plan and address-pr open a `codex:` or `pi:` space for each executor spawn.
+  implement-plan and address-pr open a `codex:`, `pi:`, or `devin:` space for each executor spawn.
   `<skill-dir>/../implement-plan/references/executors.md` § "Herdr spaces" defines these
   spaces. Each space shows a live view of the worker's JSON stream and closes itself when the
   worker process exits. Claude sub-agents run in-process and have no space.

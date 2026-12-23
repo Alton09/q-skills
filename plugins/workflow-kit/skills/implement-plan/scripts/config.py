@@ -27,7 +27,7 @@ from typing import Any
 
 TIERS = ("light", "standard", "deep")
 ROLES = ("phase", "gateVerify", "review", "prFix", "orchestrator", "prep", "e2e")
-EXECUTORS = ("claude", "pi", "codex")
+EXECUTORS = ("claude", "pi", "codex", "devin")
 
 DEFAULTS: dict[str, Any] = {
     "minBudgetPercent": 15,
@@ -85,7 +85,7 @@ DEFAULTS: dict[str, Any] = {
     "pm": {"vault": None, "herdr": True, "maxWorkers": 2},
 }
 
-# Leaf types: bool, posint, number, duration, string, nullstring, strlist, targets,
+# Leaf types: bool, posint, number, duration, string, nullstring, strlist, targets, targets_no_devin,
 # ("enum", values). A dict is an object with the listed keys.
 _tiers = lambda t: {k: t for k in TIERS}  # noqa: E731
 SCHEMA: dict[str, Any] = {
@@ -93,12 +93,12 @@ SCHEMA: dict[str, Any] = {
     "minBudgetPercentByRole": {r: "number" for r in ROLES},
     "routing": {
         "phase": _tiers("targets"),
-        "gateVerify": "targets",
+        "gateVerify": "targets_no_devin",
         "review": "targets",
-        "prFix": "targets",
+        "prFix": "targets_no_devin",
         "orchestrator": "claude_targets",
         "prep": "claude_targets",
-        "e2e": "targets",
+        "e2e": "targets_no_devin",
     },
     "skills": {k: "string" for k in ("verify", "review", "e2e", "notify", "createPr")},
     "selfVerifyLimit": "posint",
@@ -217,7 +217,7 @@ def _check_leaf(spec: Any, value: Any) -> str | None:
     if spec == "strlist":
         ok = isinstance(value, list) and all(isinstance(x, str) and x for x in value)
         return None if ok else "must be an array of non-empty strings"
-    if spec in ("targets", "claude_targets"):
+    if spec in ("targets", "targets_no_devin", "claude_targets"):
         if not isinstance(value, list) or not value or not all(isinstance(x, str) and x for x in value):
             return "must be a non-empty array of target strings"
         for t in value:
@@ -225,11 +225,13 @@ def _check_leaf(spec: Any, value: Any) -> str | None:
             if not sep:
                 executor, model = "claude", t
             if executor not in EXECUTORS:
-                return f'unknown executor "{executor}" in "{t}" (expected claude|pi|codex)'
+                return f'unknown executor "{executor}" in "{t}" (expected claude|pi|codex|devin)'
             if not model:
                 return f'empty model in "{t}"'
             if spec == "claude_targets" and executor != "claude":
                 return f'target "{t}" must be claude:* (runs through the Agent tool)'
+            if spec == "targets_no_devin" and executor == "devin":
+                return f'target "{t}" is not allowed here (devin runs only routing.phase.* and routing.review)'
         return None
     raise AssertionError(f"bad schema spec {spec!r}")
 

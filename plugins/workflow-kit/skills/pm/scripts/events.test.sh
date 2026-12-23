@@ -592,3 +592,20 @@ printf '%s\n' '{"type":"assistant","message":{"content":[{"type":"text","text":"
 run last-reply --session underscore --cwd "$tmp/repo_under score"
 expect .line '"feature-plan: done plans/underscore.md"'
 pass
+
+# 34. Without --no-sync, worker-event succeeds on a vault without git.
+n=34
+export GIT_CEILING_DIRECTORIES="$tmp"
+plain="$tmp/plain-vault"
+item="$plain/Features/alpha/items/local.md"
+mkdir -p "$plain/Features/alpha/items"
+printf '%s\n' --- 'slug: local' 'title: local' 'stage: implement' 'status: running' 'notified: []' --- >"$item"
+run worker-event --item "$item" --line 'feature-plan: done plans/local.md'
+expect .synced.ok true
+expect .synced.mode '"local"'
+grep -Fq 'stage: plan' "$item" || fail 'item not updated'
+grep -Fq 'plan-done: plans/local.md' "$plain/Features/alpha/log.md" || fail 'log not updated'
+grep -Eq '^\| \[\[items/local\]\] \| idle \|' "$plain/Features/alpha/board.md" || fail 'feature board not updated'
+grep -Fq '[[Features/alpha/items/local\|local]] | idle |' "$plain/Features/_project/board.md" || fail 'project board not updated'
+[ ! -e "$plain/.git" ] || fail 'sync created .git'
+pass

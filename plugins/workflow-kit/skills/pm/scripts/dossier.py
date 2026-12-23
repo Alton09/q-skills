@@ -499,19 +499,67 @@ def continue_board_rebase(repo: Path, board_dirs: Sequence[Path]) -> tuple[bool,
             git(repo, "rebase", "--abort")
 
 
+def vault_mode(vault: Path) -> str:
+    """Return how far a vault can sync: "local" (no git), "commit" (no upstream), or "git". Read-only."""
+    repo = vault.resolve()
+    inside = git(repo, "rev-parse", "--is-inside-work-tree", env={**os.environ, "LC_ALL": "C"})
+    if inside.returncode:
+        # Other failures, such as dubious ownership, must surface through the git steps.
+        return "local" if "not a git repository" in inside.stderr else "git"
+    if inside.stdout.strip() == "false":
+        return "local"
+    head = git(repo, "symbolic-ref", "--quiet", "--short", "HEAD")
+    if head.returncode:
+        return "git"
+    upstream = git(repo, "config", "--get", f"branch.{head.stdout.strip()}.merge")
+    return "commit" if upstream.returncode else "git"
+
+
+def refresh_boards(repo: Path, board_dirs: Sequence[Path], commit_message: str | None, warnings: list[str]) -> str | None:
+    """Regenerate the requested boards and commit them unless the message is None. Return a git error."""
+    if not board_dirs:
+        return None
+    project_dir = repo / "Features" / PROJECT_DIR
+    feature_dirs = [directory for directory in board_dirs if directory.resolve() != project_dir.resolve()]
+    for directory in feature_dirs:
+        warnings.extend(board(directory)["warnings"])
+    warnings.extend(project_board(repo)["warnings"])
+    if commit_message is None:
+        return None
+    relative_boards = [os.path.relpath(directory / "board.md", repo) for directory in feature_dirs]
+    relative_boards.append(os.path.relpath(project_dir / "board.md", repo))
+    added = git(repo, "add", "--", *relative_boards)
+    if added.returncode:
+        return (added.stderr or added.stdout).strip()
+    try:
+        commit_if_staged(repo, commit_message)
+    except RuntimeError as exc:
+        return str(exc)
+    return None
+
+
 def sync(vault: Path, message: str, board_dirs: Sequence[Path], paths: Sequence[str]) -> dict[str, Any]:
     warnings: list[str] = []
     repo = vault.resolve()
-    project_dir = repo / "Features" / PROJECT_DIR
-    feature_dirs = [directory for directory in board_dirs if directory.resolve() != project_dir.resolve()]
+    mode = vault_mode(repo)
+    if mode == "local":
+        refresh_boards(repo, board_dirs, None, warnings)
+        return {"ok": True, "mode": mode, "committed": False, "attempts": 0, "warnings": warnings}
+    # A commit-only vault never tries a push, so all of its results report zero attempts.
+    untried = {"attempts": 0} if mode == "commit" else {}
     add_paths = list(paths) or ["."]
     added = git(repo, "add", "--", *add_paths)
     if added.returncode:
-        return {"ok": False, "error": (added.stderr or added.stdout).strip(), "warnings": warnings}
+        return {"ok": False, "mode": mode, "error": (added.stderr or added.stdout).strip(), **untried, "warnings": warnings}
     try:
         committed = commit_if_staged(repo, message)
     except RuntimeError as exc:
-        return {"ok": False, "error": str(exc), "warnings": warnings}
+        return {"ok": False, "mode": mode, "error": str(exc), **untried, "warnings": warnings}
+    if mode == "commit":
+        error = refresh_boards(repo, board_dirs, f"{message} (board)", warnings)
+        if error is not None:
+            return {"ok": False, "mode": mode, "error": error, **untried, "warnings": warnings}
+        return {"ok": True, "mode": mode, "committed": committed, **untried, "warnings": warnings}
     for attempt in range(1, 4):
         pulled = git(repo, "pull", "--rebase", "--autostash")
         if pulled.returncode:
@@ -520,30 +568,20 @@ def sync(vault: Path, message: str, board_dirs: Sequence[Path], paths: Sequence[
                 continued, unresolved, recovery_warnings = continue_board_rebase(repo, board_dirs)
                 warnings.extend(recovery_warnings)
                 if not continued:
-                    return {"ok": False, "conflict": unresolved, "attempts": attempt, "warnings": warnings}
+                    return {"ok": False, "mode": mode, "conflict": unresolved, "attempts": attempt, "warnings": warnings}
             else:
-                return {"ok": False, "error": (pulled.stderr or pulled.stdout).strip(), "attempts": attempt, "warnings": warnings}
-        for directory in feature_dirs:
-            warnings.extend(board(directory)["warnings"])
-        if board_dirs:
-            warnings.extend(project_board(repo)["warnings"])
-            relative_boards = [os.path.relpath(directory / "board.md", repo) for directory in feature_dirs]
-            relative_boards.append(os.path.relpath(project_dir / "board.md", repo))
-            added_boards = git(repo, "add", "--", *relative_boards)
-            if added_boards.returncode:
-                return {"ok": False, "error": (added_boards.stderr or added_boards.stdout).strip(), "attempts": attempt, "warnings": warnings}
-            try:
-                commit_if_staged(repo, f"{message} (board)")
-            except RuntimeError as exc:
-                return {"ok": False, "error": str(exc), "attempts": attempt, "warnings": warnings}
+                return {"ok": False, "mode": mode, "error": (pulled.stderr or pulled.stdout).strip(), "attempts": attempt, "warnings": warnings}
+        error = refresh_boards(repo, board_dirs, f"{message} (board)", warnings)
+        if error is not None:
+            return {"ok": False, "mode": mode, "error": error, "attempts": attempt, "warnings": warnings}
         pushed = git(repo, "push")
         if pushed.returncode == 0:
-            return {"ok": True, "committed": committed, "attempts": attempt, "warnings": warnings}
+            return {"ok": True, "mode": mode, "committed": committed, "attempts": attempt, "warnings": warnings}
         output = f"{pushed.stdout}\n{pushed.stderr}".lower()
         rejected = "rejected" in output or "non-fast-forward" in output or "fetch first" in output
         if not rejected:
-            return {"ok": False, "error": (pushed.stderr or pushed.stdout).strip(), "attempts": attempt, "warnings": warnings}
-    return {"ok": False, "error": "push rejected after 3 attempts", "attempts": 3, "warnings": warnings}
+            return {"ok": False, "mode": mode, "error": (pushed.stderr or pushed.stdout).strip(), "attempts": attempt, "warnings": warnings}
+    return {"ok": False, "mode": mode, "error": "push rejected after 3 attempts", "attempts": 3, "warnings": warnings}
 
 
 def transcript_path(cwd: Path, session: str) -> Path:
@@ -551,7 +589,7 @@ def transcript_path(cwd: Path, session: str) -> Path:
     return Path.home() / ".claude" / "projects" / slug / f"{session}.jsonl"
 
 
-def checks(project_dir: Path, session: str | None = None) -> dict[str, Any]:
+def checks(project_dir: Path, session: str | None = None, vault: Path | None = None) -> dict[str, Any]:
     project_dir = project_dir.expanduser().resolve()
     settings_paths = (
         Path.home() / ".claude" / "settings.json",
@@ -597,6 +635,15 @@ def checks(project_dir: Path, session: str | None = None) -> dict[str, Any]:
         document = read_json(path)
         if "lead" in document and "pm" not in document:
             fixes.append(f'rename "lead" to "pm" in {path}')
+    mode = None
+    if vault is not None:
+        vault = vault.expanduser().resolve()
+        if vault.is_dir():
+            mode = vault_mode(vault)
+    if mode == "local":
+        fixes.append(f"vault {vault} is not a git repository, so it has no history and no cross-machine merge; if it should have one, restore its .git directory")
+    elif mode == "commit":
+        fixes.append(f"the branch of vault {vault} has no upstream, so there is no cross-machine merge; set an upstream if you want one")
     session_permission_mode = None
     if session:
         try:
@@ -614,7 +661,7 @@ def checks(project_dir: Path, session: str | None = None) -> dict[str, Any]:
             pass
     if session_permission_mode is not None and session_permission_mode != "auto":
         fixes.append(f"this pm session runs in permission mode {session_permission_mode} but workers run in auto, so worker idle notices and messages reach only you; pm relies on events.py wait; switch this session to auto (shift+tab) to restore direct messages")
-    return {"allowRule": allow_rule, "trusted": trusted, "permissionMode": permission_mode, "sessionPermissionMode": session_permission_mode, "fixes": fixes}
+    return {"allowRule": allow_rule, "trusted": trusted, "permissionMode": permission_mode, "sessionPermissionMode": session_permission_mode, "vaultMode": mode, "fixes": fixes}
 
 
 def make_parser() -> argparse.ArgumentParser:
@@ -663,6 +710,7 @@ def make_parser() -> argparse.ArgumentParser:
     checks_parser = sub.add_parser("checks")
     checks_parser.add_argument("--project-dir", default=".")
     checks_parser.add_argument("--session")
+    checks_parser.add_argument("--vault")
     return parser
 
 
@@ -695,7 +743,7 @@ def run_cli(args: argparse.Namespace) -> dict[str, Any]:
             paths.pop(0)
         return sync(Path(args.vault), args.message, [Path(path).resolve() for path in args.board], paths)
     if args.command == "checks":
-        return checks(Path(args.project_dir), args.session)
+        return checks(Path(args.project_dir), args.session, Path(args.vault) if args.vault else None)
     raise AssertionError(args.command)
 
 

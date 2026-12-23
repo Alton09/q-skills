@@ -153,7 +153,11 @@ item without a worker); space runtime failures return JSON `warning` with exit 0
   Rebase recovery regenerates conflicting boards and keeps the local `_project/inbox.md`;
   other conflicts abort before return.
 - `checks [--project-dir D] [--session ID] [--vault V]` →
-  `{allowRule, trusted, permissionMode, sessionPermissionMode, vaultMode, fixes}`. `vaultMode`
+  `{allowRule, trusted, permissionMode, sessionPermissionMode, workerPermissionMode, vaultMode,
+  fixes}`. `workerPermissionMode` is the merged `pm.workerPermissionMode`: `auto` (the default) or
+  `bypassPermissions`. Any invalid config value is an error: the `config.py:` message goes to
+  stderr and the command exits 2. For this key, the message ends
+  `pm.workerPermissionMode: must be one of auto|bypassPermissions`. `vaultMode`
   is the `sync` mode of `V`: `local`, `commit`, or `git`. It is null when `--vault` is omitted
   or empty, or the directory is missing. `local` adds this fix: `vault <vault> is not a git
   repository, so it has no history and no cross-machine merge; if it should have one, restore
@@ -163,15 +167,20 @@ item without a worker); space runtime failures return JSON `warning` with exit 0
   `~/.claude/projects/<slug>/<session>.jsonl`, where `<slug>` is the resolved project path
   with every character outside ASCII `A-Z`, `a-z`, and `0-9` replaced by `-`. It is null
   with an empty or omitted `--session`,
-  without a transcript, or without a matching string. A non-null mode other than `auto` adds this fix: `this pm session runs in permission
-  mode <mode> but workers run in auto, so worker idle notices and messages reach only you;
-  pm relies on events.py wait; switch this session to auto (shift+tab) to restore direct messages`.
+  without a transcript, or without a matching string. A non-null mode other than
+  `workerPermissionMode` adds a fix. When the workers run in `auto`, it is: `this pm session runs
+  in permission mode <mode> but workers run in auto, so worker idle notices and messages reach
+  only you; pm relies on events.py wait; switch this session to auto (shift+tab) to restore direct
+  messages`. When they run in `bypassPermissions`, it is: `this pm session runs in permission mode
+  <mode> but workers run in bypassPermissions, so worker idle notices and messages reach only you;
+  pm relies on events.py wait; restart this session with --permission-mode bypassPermissions to
+  restore direct messages`.
 
 `resolve-vault` and `config` resolve through `../implement-plan/scripts/config.py`, which
 merges shipped defaults, then the user, then the project `.claude/workflow-kit.json`, so
 project keys override the same user keys. A file with a `lead` object and no `pm` object
 is still read as `pm`, with a rename warning. Keys are `pm.vault`,
-`pm.maxWorkers`, and `pm.herdr`. `checks` adds `rename "lead" to "pm" in <path>` to `fixes`
+`pm.maxWorkers`, `pm.herdr`, and `pm.workerPermissionMode`. `checks` adds `rename "lead" to "pm" in <path>` to `fixes`
 when a file has `lead` and no `pm`. The vault convention is
 `~/Workspace/Obsidian/<lowercased repo directory name>-vault`. `sync` never force-pushes;
 `events.py worker-event` regenerates the item's feature board and the project board when it

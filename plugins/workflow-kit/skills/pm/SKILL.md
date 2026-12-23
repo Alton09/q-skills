@@ -61,7 +61,8 @@ continue without spaces. Report a herdr.py exit 2 stderr message once and contin
 blocks a launch.
 
 Run `dossier.py checks --project-dir <repo> --session "$CLAUDE_CODE_SESSION_ID" --vault <vault>`
-and print every entry in `fixes`. Advise the project manager session to use permission mode `auto`.
+and print every entry in `fixes`. Advise the project manager session to use the permission mode in
+`workerPermissionMode`.
 `permissionMode` is the configured default; `sessionPermissionMode` comes from this session's
 transcript. Continue after the fixes. Follow `references/workers.md` § "Permissions and trust"
 for the trust and allow-rule setup.

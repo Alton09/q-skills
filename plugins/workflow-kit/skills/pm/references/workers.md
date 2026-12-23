@@ -74,8 +74,9 @@ Evaluate gates in this order so a scarce worker slot is not spent on work that c
    `stuck` or `paused-<id>`, and a later cleanup would erase it.
 5. Run `launch.py command` with the item, kind, model, the dev-toolkit `notify-me.sh` path as
    `--notify-cmd` when it exists, `--herdr` when herdr spaces are on, and the required
-   kind-specific arguments. Execute its
-   returned `argv` without changing argument order. For a `ci`, `sync`, or `comments`
+   kind-specific arguments. The command sets
+   `--permission-mode` from `pm.workerPermissionMode` (§ "Permissions and trust"). Execute its
+   returned `argv` without changing argument order, and do not edit the mode in it. For a `ci`, `sync`, or `comments`
    launch, pass the item's `worktree` as `--worktree` only when that directory exists and is
    on the PR branch. Otherwise omit `--worktree`: address-pr then finds the PR worktree or
    creates it through the project's `/create-worktree`, so project setup runs. Never create
@@ -180,9 +181,28 @@ Do not send a notification merely for the resume; the earlier `paused-<id>` noti
 
 ## Permissions and trust
 
-Run the project manager from the repository root in permission mode `auto`, and ensure the workspace is
-trusted before launching. Add the one-time allow rule for `Bash(claude --bg *)`: the worker
+Run the project manager from the repository root in the same permission mode as its workers, and
+ensure the workspace is trusted before launching. Add the one-time allow rule for `Bash(claude --bg *)`: the worker
 command begins with `claude --bg`, which is what the rule matches. Do not wrap the launch in
 `cd <repo> && claude --bg ...`; that changes the shell command shape and the allow rule denies
-it. The `launch.py command` result also supplies `--permission-mode auto`, so project manager and worker
-can exchange messages in the same mode.
+it.
+
+`pm.workerPermissionMode` sets the permission mode of every pm worker. Set it in the user or
+project `.claude/workflow-kit.json`. The values are `auto` (the default) and `bypassPermissions`.
+Any other value is a config error. `launch.py command` supplies the value as `--permission-mode`,
+and `dossier.py checks` reports it as `workerPermissionMode`.
+
+The project manager and its workers need the same mode. A receiving session in
+`bypassPermissions` holds messages for approval unless the sender also bypasses. When the modes
+differ, worker idle notices and messages reach only the user, and `checks` adds a fix.
+
+**Warning:** `bypassPermissions` removes the permission prompts and the safety classifier for
+workers that nobody watches. Deny rules still apply. Use it only when you accept that risk.
+
+- Accept the bypass dialog once before the first launch. Run
+  `claude --permission-mode bypassPermissions` in an interactive session and accept it. The dialog
+  writes `skipDangerousModePermissionPrompt` to user settings. Acceptance must be recorded in user
+  or managed settings. Until then, Claude Code refuses
+  `claude --bg --permission-mode bypassPermissions`. pm does not check this.
+- Managed settings can block the mode with `permissions.disableBypassPermissionsMode`.
+- The key does not affect executors (the codex, pi, and Devin workers inside a pm worker).

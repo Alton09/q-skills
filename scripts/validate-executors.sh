@@ -465,10 +465,12 @@ EOF
 }
 
 configure_pi() {
+  local auth_status
   # Verify pi auth is ready for opencode-go (skip in DRY_RUN to allow CI-style
   # dry runs without live credentials).
   if [[ -z "${DRY_RUN:-}" ]]; then
-    if ! pi auth check --provider opencode-go --json 2>/dev/null | grep -q '"status":"ready"'; then
+    if ! auth_status=$(pi auth check --provider opencode-go --json 2>/dev/null) \
+      || ! grep -q '"status":"ready"' <<<"$auth_status"; then
       echo "configure_pi: pi auth check --provider opencode-go failed — ensure opencode-go is authenticated" >&2
       exit 2
     fi
@@ -493,6 +495,7 @@ EOF
 }
 
 configure_codex() {
+  local auth_status
   # The orchestrator stays on Claude Code, so start from the claude setup.
   configure_claude
   cat > "$PROJECT_DIR/.claude/workflow-kit.json" <<'EOF'
@@ -508,7 +511,8 @@ configure_codex() {
   }
 EOF
   if [[ -z "${DRY_RUN:-}" ]]; then
-    if ! codex login status 2>&1 | grep -q 'Logged in'; then
+    if ! auth_status=$(codex login status 2>&1) \
+      || ! grep -q 'Logged in' <<<"$auth_status"; then
       echo "configure_codex: codex login status does not report a login — run 'codex login'" >&2
       exit 2
     fi

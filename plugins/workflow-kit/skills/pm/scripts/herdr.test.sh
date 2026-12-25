@@ -21,7 +21,7 @@ item() { # item <slug> <worker> <session> <status> [stage]
 item one alpha-one aaaa1111-0000-0000-0000-000000000000 running
 item two alpha-two-ci bbbb2222-0000-0000-0000-000000000000 running
 item three alpha-three cccc3333-0000-0000-0000-000000000000 paused
-item four alpha-four dddd4444-0000-0000-0000-000000000000 idle done
+item four alpha-four dddd4444-0000-0000-0000-000000000000 idle 'done'
 printf '%s\n' '[
  {"id":"aaaa1111","sessionId":"aaaa1111-0000-0000-0000-000000000000","name":"alpha-one","kind":"background","status":"busy","state":"working","startedAt":3},
  {"id":"aaaa9999","sessionId":"aaaa9999-0000-0000-0000-000000000000","name":"alpha-one-plan","kind":"background","status":"idle","state":"done","startedAt":1},

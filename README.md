@@ -75,9 +75,25 @@ Git repository (files only). pm detects the kind automatically, so no config key
 startup it warns about a vault with no upstream or no Git repository. A non-Git vault relies on
 its sync tool for history and conflicts; pm does not detect or resolve conflict copies.
 
-Run the lead in `auto` permission mode. Trust the workspace and add the one-time
+`pm.workerPermissionMode` sets the permission mode of the workers the lead launches. The values
+are `auto` (the default) and `bypassPermissions`. To opt in to bypass:
+
+```json
+{
+  "pm": {
+    "workerPermissionMode": "bypassPermissions"
+  }
+}
+```
+
+**Warning:** `bypassPermissions` removes the permission prompts and the safety classifier for
+workers that nobody watches. Before the first launch, run
+`claude --permission-mode bypassPermissions` once and accept the one-time dialog. Claude Code
+refuses background bypass workers until then. Managed settings can block the mode.
+
+Run the lead in the same permission mode as its workers. Trust the workspace and add the one-time
 `Bash(claude --bg *)` allow rule: worker commands begin with `claude --bg`, so wrapping them in
-`cd ... &&` prevents that rule from matching. The lead launches workers in `auto` too.
+`cd ... &&` prevents that rule from matching.
 
 Workers receive no rules, guardrail paths, or approval gates. Design review and the user's PR
 review are the checkpoints; implementation choices that survive review are recorded under

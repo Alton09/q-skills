@@ -62,6 +62,8 @@ printf '%s\n' '{"pm":{"herdr":"false"}}' >"$tmp/project/.claude/workflow-kit.jso
 err=$(python3 "$script" config --project-dir "$tmp/project" 2>&1 >/dev/null) && fail "non-boolean pm.herdr must exit 2"
 [ "$(python3 "$script" config --project-dir "$tmp/project" >/dev/null 2>&1; echo $?)" -eq 2 ] || fail "non-boolean pm.herdr exit code"
 case "$err" in *"pm.herdr: must be a boolean"*) ;; *) fail "pm.herdr error missing: $err" ;; esac
+# checks reads the merged pm config, so later cases need a valid project file.
+printf '%s\n' '{}' >"$tmp/project/.claude/workflow-kit.json"
 pass
 
 # 2. init is byte-idempotent and adds each union attribute exactly once.
@@ -681,4 +683,40 @@ printf '%s\n' '{"permissionMode":"bypassPermissions"}' >"$HOME/.claude/projects/
 run checks --project-dir "$tmp/project" --session pm-session --vault "$plain"
 expect '.fixes | length' "$(($(jq length <<<"$base_fixes") + 2))"
 expect '.fixes[-1] | startswith("this pm session runs in permission mode")' true
+pass
+
+# 34. checks reports the default worker permission mode.
+n=34
+rm -f "$HOME/.claude/workflow-kit.json"
+printf '%s\n' '{}' >"$tmp/project/.claude/workflow-kit.json"
+transcript="$HOME/.claude/projects/$(realpath "$tmp/project" | LC_ALL=C sed 's#[^A-Za-z0-9]#-#g')/pm-session.jsonl"
+run checks --project-dir "$tmp/project"
+expect .workerPermissionMode '"auto"'
+base_fixes=$(jq -c .fixes <<<"$out")
+pass
+
+# 35. A bypass session with bypass workers adds no mode fix.
+n=35
+printf '%s\n' '{"pm":{"workerPermissionMode":"bypassPermissions"}}' >"$tmp/project/.claude/workflow-kit.json"
+printf '%s\n' '{"permissionMode":"bypassPermissions"}' >"$transcript"
+run checks --project-dir "$tmp/project" --session pm-session
+expect .workerPermissionMode '"bypassPermissions"'; expect .fixes "$base_fixes"
+pass
+
+# 36. An auto session with bypass workers names both modes.
+n=36
+printf '%s\n' '{"permissionMode":"auto"}' >"$transcript"
+run checks --project-dir "$tmp/project" --session pm-session
+expect '.fixes[:-1]' "$base_fixes"
+expect '.fixes[-1]' '"this pm session runs in permission mode auto but workers run in bypassPermissions, so worker idle notices and messages reach only you; pm relies on events.py wait; restart this session with --permission-mode bypassPermissions to restore direct messages"'
+pass
+
+# 37. An invalid worker permission mode is a usage error (exit 2).
+n=37
+printf '%s\n' '{"pm":{"workerPermissionMode":"plan"}}' >"$tmp/project/.claude/workflow-kit.json"
+out=$(python3 "$script" checks --project-dir "$tmp/project" 2>"$tmp/bad.err")
+rc=$?
+[ "$rc" -eq 2 ] || fail "invalid workerPermissionMode exit $rc"
+[ -z "$out" ] || fail "invalid workerPermissionMode printed output"
+grep -Fq 'pm.workerPermissionMode: must be one of auto|bypassPermissions' "$tmp/bad.err" || fail "workerPermissionMode error missing"
 pass

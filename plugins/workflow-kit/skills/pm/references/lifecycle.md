@@ -163,8 +163,9 @@ worker makes the edits and opens or updates the PR. The project manager writes o
 dossier: brief, decisions, and log.
 
 `launch.py command` has no `retro` kind. Start the worker with the same argv
-shape it returns for other kinds: `claude --bg --permission-mode auto --model
-<model> -n <feature>-retro-<pr> ...`. The prompt names the approved findings,
+shape it returns for other kinds: `claude --bg --permission-mode <workerPermissionMode>
+--model <model> -n <feature>-retro-<pr> ...`. Take `<workerPermissionMode>` from the output of
+`dossier.py checks`. The prompt names the approved findings,
 the target repo and branch, and whether to open a new PR or update an existing
 one. After it starts, run `herdr.py open --worker <feature>-retro-<pr> --repo <repo>` to give
 it a space; `herdr.py sync` closes the space when the retro worker finishes.

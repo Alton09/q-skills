@@ -591,6 +591,7 @@ def transcript_path(cwd: Path, session: str) -> Path:
 
 def checks(project_dir: Path, session: str | None = None, vault: Path | None = None) -> dict[str, Any]:
     project_dir = project_dir.expanduser().resolve()
+    worker_mode = pm_config(project_dir)[0]["workerPermissionMode"]
     settings_paths = (
         Path.home() / ".claude" / "settings.json",
         Path.home() / ".claude" / "settings.local.json",
@@ -659,9 +660,10 @@ def checks(project_dir: Path, session: str | None = None, vault: Path | None = N
                         session_permission_mode = entry["permissionMode"]
         except FileNotFoundError:
             pass
-    if session_permission_mode is not None and session_permission_mode != "auto":
-        fixes.append(f"this pm session runs in permission mode {session_permission_mode} but workers run in auto, so worker idle notices and messages reach only you; pm relies on events.py wait; switch this session to auto (shift+tab) to restore direct messages")
-    return {"allowRule": allow_rule, "trusted": trusted, "permissionMode": permission_mode, "sessionPermissionMode": session_permission_mode, "vaultMode": mode, "fixes": fixes}
+    if session_permission_mode is not None and session_permission_mode != worker_mode:
+        restore = "switch this session to auto (shift+tab)" if worker_mode == "auto" else f"restart this session with --permission-mode {worker_mode}"
+        fixes.append(f"this pm session runs in permission mode {session_permission_mode} but workers run in {worker_mode}, so worker idle notices and messages reach only you; pm relies on events.py wait; {restore} to restore direct messages")
+    return {"allowRule": allow_rule, "trusted": trusted, "permissionMode": permission_mode, "sessionPermissionMode": session_permission_mode, "workerPermissionMode": worker_mode, "vaultMode": mode, "fixes": fixes}
 
 
 def make_parser() -> argparse.ArgumentParser:

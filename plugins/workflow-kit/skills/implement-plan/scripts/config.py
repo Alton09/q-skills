@@ -82,7 +82,7 @@ DEFAULTS: dict[str, Any] = {
         "ciWaitTimeout": "30m",
         "ciReproCommand": None,
     },
-    "pm": {"vault": None, "herdr": True, "maxWorkers": 2},
+    "pm": {"vault": None, "herdr": True, "maxWorkers": 2, "workerPermissionMode": "auto"},
 }
 
 # Leaf types: bool, posint, number, duration, string, nullstring, strlist, targets, targets_no_devin,
@@ -131,7 +131,12 @@ SCHEMA: dict[str, Any] = {
         "ciWaitTimeout": "duration",
         "ciReproCommand": "nullstring",
     },
-    "pm": {"vault": "nullstring", "herdr": "bool", "maxWorkers": "posint"},
+    "pm": {
+        "vault": "nullstring",
+        "herdr": "bool",
+        "maxWorkers": "posint",
+        "workerPermissionMode": ("enum", ("auto", "bypassPermissions")),
+    },
 }
 
 # Code copy of the design note's Migration map: old name -> new dotted key.

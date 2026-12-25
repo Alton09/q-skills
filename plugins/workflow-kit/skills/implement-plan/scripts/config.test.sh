@@ -56,7 +56,9 @@ run dump --project-dir "$tmp/empty"
 expect_rc 0
 expect '.implementPlan.review.autofixSeverity' '"high"'
 expect '.routing.orchestrator' '["claude:opus"]'
-expect '.pm' '{"vault":null,"herdr":true,"maxWorkers":2}'
+expect '.pm' '{"vault":null,"herdr":true,"maxWorkers":2,"workerPermissionMode":"auto"}'
+run get pm.workerPermissionMode --project-dir "$tmp/empty"
+expect '[.value, .source]' '["auto","default"]'
 run defaults
 expect_rc 0
 expect '.routing.phase.light' '["claude:haiku"]'
@@ -79,6 +81,10 @@ echo '{"selfVerifyLimit":3}' >"$user"
 echo '{"selfVerifyLimit":4}' >"$proj"
 run get selfVerifyLimit --project-dir "$tmp/proj"
 expect '[.value, .source]' '[4,"project"]'
+echo '{"pm":{"workerPermissionMode":"bypassPermissions"}}' >"$user"
+echo '{"pm":{"workerPermissionMode":"auto"}}' >"$proj"
+run get pm.workerPermissionMode --project-dir "$tmp/proj"
+expect '[.value, .source]' '["auto","project"]'
 pass
 
 # 4 list replace
@@ -122,7 +128,8 @@ next; reset
 for bad in \
   '{"implementPlan":{"review":{"autofixSeverity":"lowest"}}}|implementPlan.review.autofixSeverity' \
   '{"implementPlan":{"e2e":{"codexDeviceMode":"yolo"}}}|implementPlan.e2e.codexDeviceMode' \
-  '{"routing":{"review":["gemini:pro"]}}|routing.review'; do
+  '{"routing":{"review":["gemini:pro"]}}|routing.review' \
+  '{"pm":{"workerPermissionMode":"plan"}}|pm.workerPermissionMode'; do
   echo "${bad%%|*}" >"$proj"
   run dump --project-dir "$tmp/proj"
   expect_rc 1
@@ -130,6 +137,13 @@ for bad in \
 done
 for good in low medium high critical; do
   echo "{\"implementPlan\":{\"review\":{\"autofixSeverity\":\"$good\"}}}" >"$proj"
+  run dump --project-dir "$tmp/proj"; expect_rc 0
+done
+echo '{"pm":{"workerPermissionMode":"plan"}}' >"$proj"
+run dump --project-dir "$tmp/proj"; expect_rc 1
+expect_err "pm.workerPermissionMode: must be one of auto|bypassPermissions"
+for good in auto bypassPermissions; do
+  echo "{\"pm\":{\"workerPermissionMode\":\"$good\"}}" >"$proj"
   run dump --project-dir "$tmp/proj"; expect_rc 0
 done
 for good in reserved-device full-access off; do

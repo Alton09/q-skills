@@ -77,7 +77,7 @@ if common=$(git -C "$project" rev-parse --path-format=absolute --git-common-dir)
         project=${common%/*}
     else
         worktrees=$(git -C "$project" worktree list --porcelain) || exit 0
-        candidate= bare=0
+        candidate='' bare=0
         while IFS= read -r line; do
             case $line in
                 'worktree '*) candidate=${line#worktree }; bare=0 ;;

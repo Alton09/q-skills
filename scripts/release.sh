@@ -200,7 +200,7 @@ cmd_prepare() {
         echo "Current version of $plugin: $cur" >&2
         echo "Select next version:" >&2
         PS3="Choice (or 4 to enter manually): "
-        select choice in "$next_patch" "$next_minor" "$next_major" "Enter manually"; do
+        select _ in "$next_patch" "$next_minor" "$next_major" "Enter manually"; do
             case "$REPLY" in
                 1) version="$next_patch"; break ;;
                 2) version="$next_minor"; break ;;
@@ -339,9 +339,9 @@ cmd_tag() {
     local changed_files
     changed_files="$(git show --name-only --pretty=format: HEAD)"
 
-    echo "$changed_files" | grep -qF "plugins/$plugin/.claude-plugin/plugin.json" \
+    grep -qF "plugins/$plugin/.claude-plugin/plugin.json" <<< "$changed_files" \
         || die "release commit did not modify plugins/$plugin/.claude-plugin/plugin.json"
-    echo "$changed_files" | grep -qF ".claude-plugin/marketplace.json" \
+    grep -qF ".claude-plugin/marketplace.json" <<< "$changed_files" \
         || die "release commit did not modify .claude-plugin/marketplace.json"
 
     # -------------------------------------------------------------------------

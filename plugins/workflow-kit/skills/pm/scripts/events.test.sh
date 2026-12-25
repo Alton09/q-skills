@@ -350,8 +350,7 @@ start_wait() {
   wait_pid=$!
 }
 polled() {
-  local attempt
-  for attempt in $(seq 1 200); do
+  for _ in $(seq 1 200); do
     [ ! -e "$CLAUDE_AGENTS_MARKER" ] || return 0
     sleep 0.01
   done

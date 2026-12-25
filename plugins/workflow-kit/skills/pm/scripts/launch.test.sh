@@ -26,7 +26,7 @@ item "$vault_a/Features/alpha/items/current.md" implement queued '["shared.py"]'
 item "$vault_a/Features/alpha/items/prereq.md" implement idle
 item "$vault_a/Features/alpha/items/paused.md" implement paused
 item "$vault_b/Features/beta/items/other.md" pr running '["shared.py"]'
-item "$vault_b/Features/beta/items/done.md" done running '["shared.py"]'
+item "$vault_b/Features/beta/items/done.md" 'done' running '["shared.py"]'
 mkdir -p "$tmp/project/.claude"
 printf '%s\n' '{"pm":{"maxWorkers":3}}' >"$tmp/project/.claude/workflow-kit.json"
 
